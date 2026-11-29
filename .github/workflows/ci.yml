@@ -121,6 +121,21 @@ jobs:
       - run: mvn -B -q -f bindings/java/pom.xml verify
         env:
           FERROREPORT_BIN: ${{ github.workspace }}/target/release/ferroreport
+      - name: Smoke-test the Spring Boot invoice example
+        working-directory: examples/integrations/spring-boot
+        env:
+          FERROREPORT_BIN: ${{ github.workspace }}/target/release/ferroreport
+        run: |
+          ./mvnw -B -q package
+          java -jar target/invoice-service-1.0-SNAPSHOT.jar &
+          app=$!
+          trap 'kill "$app" 2>/dev/null || true' EXIT
+          curl --fail --retry 30 --retry-connrefused --retry-delay 1 \
+            http://localhost:8080/invoices/1?format=pdf -o invoice.pdf
+          test "$(head -c 5 invoice.pdf)" = '%PDF-'
+          curl --fail 'http://localhost:8080/invoices/1?format=xlsx' -o invoice.xlsx
+          unzip -p invoice.xlsx xl/workbook.xml > workbook.xml
+          test -s workbook.xml
       # What a Maven Central release builds (sources and javadoc jars), without signing.
       - run: mvn -B -q -f bindings/java/pom.xml -Prelease -Dgpg.skip -DskipTests package
 
