@@ -304,7 +304,14 @@ fn parse_line(content: &str) -> std::result::Result<(String, Vec<Token>, LineTex
                 return Ok((head.unwrap_or_default(), tokens, LineText::Inline(t.to_string())));
             }
         }
+        // A quoted first argument to `import` is a file, not an XML attribute.
+        let quoted_import = head.as_deref() == Some("import") && tokens.is_empty() && rest.starts_with('"');
         let (token, after) = read_token(rest)?;
+        if let (true, Token::Word(name)) = (quoted_import, &token) {
+            if !is_template_import(name) {
+                return Err(format!("unsupported template import `{name}`: use a .ferro or .jrtx file"));
+            }
+        }
         rest = after;
         match (&head, token) {
             (None, Token::Word(w)) => head = Some(w),
@@ -558,6 +565,10 @@ fn report(root: &Item) -> Result<Node> {
 const MAX_USE_DEPTH: usize = 16;
 const MAX_EXPANDED: usize = 100_000;
 
+fn is_template_import(name: &str) -> bool {
+    name.ends_with(".ferro") || name.ends_with(".jrtx") || name.contains('/')
+}
+
 /// Takes the `def` blocks out of the outline and puts a copy of one wherever a `use` names it,
 /// with `{{param}}` replaced by the value the `use` gives.
 /// `import "parts.ferro"`: the lines of another template (its definitions, styles, fields...)
@@ -567,9 +578,7 @@ fn imports(items: Vec<Item>, load: Option<crate::jrxml::Loader>, depth: usize) -
     for mut item in items {
         // `import "parts.ferro"` is a file; `import java.text.*` stays JRXML's class import.
         let file = match (item.head.as_str(), item.tokens.first()) {
-            ("import", Some(Token::Word(w))) if w.ends_with(".ferro") || w.ends_with(".jrtx") || w.contains('/') => {
-                Some(w.clone())
-            }
+            ("import", Some(Token::Word(w))) if is_template_import(w) => Some(w.clone()),
             _ => None,
         };
         let Some(name) = file else {

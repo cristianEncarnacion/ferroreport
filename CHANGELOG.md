@@ -6,6 +6,8 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
 
 ## Unreleased
 
+- Migration reports unsupported quoted template imports instead of writing invalid JRXML (#204).
+
 - Lists sliced with `subList(from, to)` can supply rows to bean and map collection data sources.
   Invalid slice bounds report the same exception kinds as Java's ArrayList (#261).
 

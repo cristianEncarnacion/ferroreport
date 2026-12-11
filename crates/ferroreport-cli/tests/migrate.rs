@@ -28,6 +28,62 @@ fn migrate_checks_and_converts_a_folder_of_templates() {
     std::fs::remove_dir_all(&out).ok();
 }
 
+#[test]
+fn migrate_jrxml_reports_unsupported_import_without_writing_output() {
+    let dir = portable_templates("unsupported-import", &[]);
+    let templates = dir.join("templates");
+    let out_dir = dir.join("converted");
+    let report = dir.join("report.json");
+    std::fs::write(templates.join("a.ferro"), "report a page=100x100 margins=0\n  import \"common.styles\"\n").unwrap();
+    std::fs::write(
+        templates.join("b.ferro"),
+        "report b page=100x100 margins=0\n  import \"supported.ferro\"\n  import : java.util.List\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("supported.ferro"), "styles\n  style imported size=10\n").unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_ferroreport"))
+        .arg("migrate")
+        .arg(&templates)
+        .args(["--to", "jrxml", "--out"])
+        .arg(&out_dir)
+        .arg("--report")
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stderr));
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(report).unwrap()).unwrap();
+    let results = json["results"].as_array().unwrap();
+    let rejected = results.iter().find(|r| r["path"].as_str().unwrap().ends_with("a.ferro")).unwrap();
+    assert_eq!(rejected["loads"], false, "{rejected}");
+    let error = rejected["error"].as_str().unwrap();
+    assert!(error.contains("unsupported template import") && error.contains("common.styles"), "{error}");
+    assert!(rejected["converted"].is_null(), "{rejected}");
+    assert!(!out_dir.join("a.jrxml").exists());
+    let valid = std::fs::read_to_string(out_dir.join("b.jrxml")).unwrap();
+    assert!(valid.contains("name=\"imported\""), "{valid}");
+    assert!(valid.contains("<import><![CDATA[java.util.List]]></import>"), "{valid}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn migrate_jasper_reports_unsupported_import_and_checks_the_other_templates() {
+    let dir = portable_templates("unsupported-import-jasper", &["b"]);
+    std::fs::write(dir.join("templates/a.ferro"), "report a page=100x100 margins=0\n  import \"common.styles\"\n").unwrap();
+    let java = portable_fake_java(&dir);
+    let (output, json) = portable_migrate_with(&dir, &java, &["--strict"], true);
+    assert_eq!(output.status.code(), Some(1), "{json}");
+    assert_eq!(json["failed"], 1);
+    let rows = json["results"].as_array().unwrap();
+    let a = rows.iter().find(|r| r["path"].as_str().unwrap().ends_with("a.ferro")).unwrap();
+    let b = rows.iter().find(|r| r["path"].as_str().unwrap().ends_with("b.jrxml")).unwrap();
+    let error = a["error"].as_str().unwrap();
+    assert!(error.contains("unsupported template import") && error.contains("common.styles"), "{error}");
+    assert!(a["jasper"].is_null(), "{a}");
+    assert_eq!(b["jasper"]["same"], true, "{b}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// A stand-in for `java` on the PATH: writes the arguments it was started with to `args` next to
 /// itself, one per line, and the jobs it is given to `jobs`, and answers the jobs MigrateCheck is given (an empty CSV and no pages,
 /// as JasperReports gives for a template with no bands and no rows), or only the first one
