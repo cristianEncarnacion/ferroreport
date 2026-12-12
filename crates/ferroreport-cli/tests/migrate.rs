@@ -229,6 +229,41 @@ fn migrate_jasper_strict_fails_when_java_stops_partway() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+#[test]
+fn migrate_resolves_parent_resources_for_templates_in_the_working_directory() {
+    let root = std::env::temp_dir().join(format!("ferroreport-migrate-cwd-{}", std::process::id()));
+    let templates = root.join("templates");
+    let shared = root.join("shared");
+    std::fs::create_dir_all(&templates).unwrap();
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::write(root.join("common.ferro"), "styles\n  style parent_style size=14\n").unwrap();
+    std::fs::write(shared.join("common.ferro"), "styles\n  style extra_style size=10\n").unwrap();
+    std::fs::write(templates.join("report.ferro"), "report \"report\" page=100x100 margins=0\n  import \"common.ferro\"\n")
+        .unwrap();
+
+    for (cwd, template) in [(&root, "./templates/report.ferro"), (&templates, "report.ferro"), (&templates, "./report.ferro")] {
+        let out_dir = cwd.join("converted");
+        let output = Command::new(env!("CARGO_BIN_EXE_ferroreport"))
+            .current_dir(cwd)
+            .args(["migrate", template, "--strict", "--resources"])
+            .arg(&shared)
+            .args(["--to", "jrxml", "--out"])
+            .arg(&out_dir)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{template}: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let jrxml = std::fs::read_to_string(out_dir.join(template).with_extension("jrxml")).unwrap();
+        assert!(jrxml.contains("name=\"parent_style\""), "{template}: {jrxml}");
+        assert!(!jrxml.contains("name=\"extra_style\""), "{template}: {jrxml}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// A .ferro template whose import is in a --resources folder, and one whose import is in its
 /// parent folder: written as JRXML for JasperReports from the same folders the check and
 /// ferroreport's render read, they are compared, and JasperReports is given those folders too, in
