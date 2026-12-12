@@ -609,6 +609,12 @@ fn migrate_resource_dirs(file: &Path, resources: &[PathBuf]) -> Vec<PathBuf> {
     let mut dirs = vec![dir.to_path_buf()];
     if let Some(parent) = dir.parent().filter(|d| !d.as_os_str().is_empty()) {
         dirs.push(parent.to_path_buf());
+    } else if dir == Path::new(".") {
+        // The relative path "." has no lexical parent. Use the working directory
+        // to find the same parent as when the template is named from above it.
+        if let Some(parent) = std::env::current_dir().ok().and_then(|cwd| cwd.parent().map(Path::to_path_buf)) {
+            dirs.push(parent);
+        }
     }
     dirs.extend(resources.iter().cloned());
     dirs
@@ -1870,8 +1876,6 @@ mod tests {
     fn migrate_reads_resources_from_the_template_folder_its_parent_and_resources() {
         let dirs = migrate_resource_dirs(Path::new("reports/sales/q1.jrxml"), &[PathBuf::from("shared")]);
         assert_eq!(dirs, [PathBuf::from("reports/sales"), PathBuf::from("reports"), PathBuf::from("shared")]);
-        // A template in the working folder has no parent folder to read.
-        assert_eq!(migrate_resource_dirs(Path::new("q1.jrxml"), &[]), [PathBuf::from(".")]);
     }
 
     #[test]
