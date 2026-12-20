@@ -38,11 +38,50 @@ fn io(e: std::io::Error) -> crate::Error {
 #[derive(Debug, Clone)]
 pub struct XlsxColumns {
     pub(crate) cuts: grid::Cuts,
+    /// How wide the texts between two edges (left, right) are, in Excel's character widths,
+    /// and whether they ask to fit their column ([`crate::office::XLS_AUTO_FIT_COLUMN`]).
+    fits: HashMap<(i32, i32), Fit>,
+}
+
+/// The widest text between two edges of the columns.
+#[derive(Debug, Clone, Copy, Default)]
+struct Fit {
+    width: f32,
+    /// Some text there asks for its column to fit it, or not to.
+    asked: Option<bool>,
 }
 
 impl Default for XlsxColumns {
     fn default() -> XlsxColumns {
-        XlsxColumns { cuts: grid::Cuts::columns() }
+        XlsxColumns { cuts: grid::Cuts::columns(), fits: HashMap::new() }
+    }
+}
+
+/// Excel's width (in characters of its default font, 11 points) of a text of this font.
+fn text_width(t: &CellInfo) -> f32 {
+    const DEFAULT_SIZE: f32 = 11.0;
+    const BOLD_FACTOR: f32 = 1.1;
+    const PADDING: f32 = 2.0;
+    let chars = t.text.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f32;
+    let bold = if t.font.bold { BOLD_FACTOR } else { 1.0 };
+    chars * t.font.size / DEFAULT_SIZE * bold + PADDING
+}
+
+/// The widest Excel column.
+const MAX_COLUMN_WIDTH: f32 = 255.0;
+
+fn measure(nodes: &[grid::Node<'_>], fits: &mut HashMap<(i32, i32), Fit>) {
+    for n in nodes {
+        match &n.what {
+            What::Text(t) => {
+                let fit = fits.entry((n.x, n.x + n.w)).or_default();
+                fit.width = fit.width.max(text_width(t));
+                if let Some(asked) = t.hints.as_ref().and_then(|h| h.auto_fit) {
+                    fit.asked = Some(asked || fit.asked == Some(true));
+                }
+            }
+            What::Shape(_, children, _) => measure(children, fits),
+        }
     }
 }
 
@@ -53,7 +92,9 @@ impl XlsxColumns {
 
     /// Takes the edges of one page.
     pub fn add(&mut self, items: &[PrintItem]) {
-        grid::add_x_cuts(&grid::nodes(items), NATURE, &mut self.cuts);
+        let nodes = grid::nodes(items);
+        grid::add_x_cuts(&nodes, NATURE, &mut self.cuts);
+        measure(&nodes, &mut self.fits);
     }
 }
 
@@ -122,6 +163,22 @@ pub struct XlsxStream<W: std::io::Write> {
     hyperlinks: String,
     targets: Vec<String>,
     anchors: Vec<(String, String)>,
+    /// The start of the sheet, written with the first page: its frozen panes come from it.
+    head: Option<SheetHead>,
+    office: crate::office::OfficeSettings,
+    /// The texts' widths, for columns that fit them.
+    fits: HashMap<(i32, i32), Fit>,
+    /// The cells the autofilter starts and ends at (row from 1, column from 0).
+    filter_start: Option<(usize, usize)>,
+    filter_end: Option<(usize, usize)>,
+    /// The sheet has formulas: Excel calculates them when it opens the workbook.
+    formulas: bool,
+}
+
+/// What a sheet starts with, before its rows.
+struct SheetHead {
+    landscape: bool,
+    width: i32,
 }
 
 /// An anchor as an Excel name: only the letters, digits and underscores of it (Java's `\\W`
@@ -177,28 +234,7 @@ impl<W: std::io::Write> XlsxStream<W> {
                 xcuts.spans()
             )));
         }
-        let mut sheet = String::from(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<worksheet\n xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"\n xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n<sheetPr>\n<outlinePr summaryBelow=\"0\"/>\n</sheetPr><dimension ref=\"A1\"/><sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>\n<sheetFormatPr defaultRowHeight=\"15\"/>\n<cols>\n",
-        );
-        for i in 0..xcuts.spans() {
-            let w = xcuts.size(i) as f32 / 6.0;
-            let _ = writeln!(sheet, "<col min=\"{0}\" max=\"{0}\" customWidth=\"1\" width=\"{1}\"/>", i + 1, java_float(w));
-        }
-        sheet.push_str("</cols>\n<sheetData>\n");
-        let mut tail =
-            String::from("<pageMargins left=\"0.0\" right=\"0.0\" top=\"0.0\" bottom=\"0.00\" header=\"0.0\" footer=\"0.0\"/>\n");
-        let orientation = if landscape { "landscape" } else { "portrait" };
-        match paper_size(width, height) {
-            Some(n) => {
-                let _ = writeln!(tail, "<pageSetup orientation=\"{orientation}\" paperSize=\"{n}\"/>");
-            }
-            None => {
-                let _ = writeln!(tail, "<pageSetup orientation=\"{orientation}\"/>");
-            }
-        }
-        tail.push_str("<drawing r:id=\"rIdDr1\"/></worksheet>");
         zip.begin(&format!("xl/worksheets/sheet{index}.xml")).map_err(io)?;
-        zip.write(sheet.as_bytes()).map_err(io)?;
         Ok(XlsxStream {
             zip,
             index,
@@ -213,16 +249,162 @@ impl<W: std::io::Write> XlsxStream<W> {
             row_no: 0,
             pages_done: 0,
             name: sheet_name(name),
-            tail,
+            tail: String::new(),
             hyperlinks: String::new(),
             targets: Vec::new(),
             anchors: Vec::new(),
+            head: Some(SheetHead { landscape, width }),
+            office: crate::office::OfficeSettings::default(),
+            fits: columns.fits,
+            filter_start: None,
+            filter_end: None,
+            formulas: false,
         })
+    }
+
+    /// What the template asks of Excel (see [`crate::office`]): numbers as numbers, frozen
+    /// rows and columns, columns as wide as their texts, the currency of number formats.
+    pub fn office(mut self, office: &crate::office::OfficeSettings) -> Self {
+        self.options.detect_cell_type |= office.xls_detect_cell_type;
+        self.styles.currency = office.currency_symbol.clone();
+        self.office = office.clone();
+        self
+    }
+
+    /// Writes the start of the sheet: its view (with the panes frozen at `freeze`, the first
+    /// row and column that scroll, from 0), its columns and its page setup.
+    fn write_head(&mut self, freeze: (usize, usize)) -> crate::Result<()> {
+        let Some(head) = self.head.take() else { return Ok(()) };
+        let mut sheet = String::from(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<worksheet\n xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"\n xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n<sheetPr>\n<outlinePr summaryBelow=\"0\"/>\n</sheetPr><dimension ref=\"A1\"/><sheetViews><sheetView workbookViewId=\"0\"",
+        );
+        let (row, col) = freeze;
+        if row > 0 || col > 0 {
+            let pane = match (row > 0, col > 0) {
+                (true, true) => "bottomRight",
+                (true, false) => "bottomLeft",
+                _ => "topRight",
+            };
+            sheet.push('>');
+            sheet.push_str("<pane");
+            if col > 0 {
+                let _ = write!(sheet, " xSplit=\"{col}\"");
+            }
+            if row > 0 {
+                let _ = write!(sheet, " ySplit=\"{row}\"");
+            }
+            let _ = write!(
+                sheet,
+                " topLeftCell=\"{}{}\" activePane=\"{pane}\" state=\"frozen\"/><selection pane=\"{pane}\"/></sheetView>",
+                column_name(col),
+                row + 1
+            );
+        } else {
+            sheet.push_str("/>");
+        }
+        sheet.push_str("</sheetViews>\n<sheetFormatPr defaultRowHeight=\"15\"/>\n<cols>\n");
+        let widths = self.column_widths();
+        for (i, w) in widths.iter().enumerate() {
+            let _ = writeln!(sheet, "<col min=\"{0}\" max=\"{0}\" customWidth=\"1\" width=\"{1}\"/>", i + 1, java_float(*w));
+        }
+        sheet.push_str("</cols>\n<sheetData>\n");
+        let orientation = if head.landscape { "landscape" } else { "portrait" };
+        let mut tail =
+            String::from("<pageMargins left=\"0.0\" right=\"0.0\" top=\"0.0\" bottom=\"0.00\" header=\"0.0\" footer=\"0.0\"/>\n");
+        match paper_size(head.width, self.height) {
+            Some(n) => {
+                let _ = writeln!(tail, "<pageSetup orientation=\"{orientation}\" paperSize=\"{n}\"/>");
+            }
+            None => {
+                let _ = writeln!(tail, "<pageSetup orientation=\"{orientation}\"/>");
+            }
+        }
+        tail.push_str("<drawing r:id=\"rIdDr1\"/></worksheet>");
+        self.tail = tail;
+        self.zip.write(sheet.as_bytes()).map_err(io)
+    }
+
+    /// The widths of the columns: those of the report's layout, or, for a column that fits
+    /// its texts, the width of the widest text that is in it alone.
+    fn column_widths(&self) -> Vec<f32> {
+        let mut widths: Vec<f32> = (0..self.xcuts.spans()).map(|i| self.xcuts.size(i) as f32 / 6.0).collect();
+        let mut fitted: Vec<Option<f32>> = vec![None; widths.len()];
+        for (&(left, right), fit) in &self.fits {
+            if !fit.asked.unwrap_or(self.office.xls_auto_fit_column) {
+                continue;
+            }
+            let (first, last) = (self.xcuts.index(left), self.xcuts.index(right));
+            if last == first + 1 && first < widths.len() {
+                let w = fit.width.min(MAX_COLUMN_WIDTH);
+                fitted[first] = Some(fitted[first].map_or(w, |f: f32| f.max(w)));
+            }
+        }
+        for (w, f) in widths.iter_mut().zip(fitted) {
+            if let Some(f) = f {
+                *w = f;
+            }
+        }
+        widths
     }
 
     /// Writes the rows of one page.
     pub fn add(&mut self, items: &[PrintItem], fonts: &FontSet) -> crate::Result<()> {
         self.add_page(items, fonts, None)
+    }
+
+    /// The first row and column that scroll (from 0): the report's properties, else the edges
+    /// of the first elements of the first page that ask for them.
+    fn freeze(&self, g: &grid::PageGrid<'_>, first: usize) -> (usize, usize) {
+        use crate::office::{ColumnEdge, RowEdge};
+        let mut row = self.office.xls_freeze_row.map(|r| r as usize - 1);
+        let mut col = self.office.xls_freeze_column.map(|c| c as usize);
+        for (ri, cells) in g.cells.iter().enumerate() {
+            for (ci, cell) in cells.iter().enumerate() {
+                let Cell::Element { node, rows: rs, cols: cs, .. } = cell else { continue };
+                let What::Text(t) = &node.what else { continue };
+                let Some(h) = &t.hints else { continue };
+                if row.is_none() {
+                    row = h.freeze_row.map(|e| first + ri + if e == RowEdge::Bottom { *rs } else { 0 });
+                }
+                if col.is_none() {
+                    col = h.freeze_column.map(|e| ci + if e == ColumnEdge::Right { *cs } else { 0 });
+                }
+            }
+        }
+        (row.unwrap_or(0), col.unwrap_or(0))
+    }
+
+    /// Where the autofilter starts and ends, and whether the page has formulas.
+    fn office_cells(&mut self, g: &grid::PageGrid<'_>, first: usize) {
+        use crate::office::FilterEdge;
+        for (ri, cells) in g.cells.iter().enumerate() {
+            for (ci, cell) in cells.iter().enumerate() {
+                let Cell::Element { node, cols: cs, .. } = cell else { continue };
+                let What::Text(t) = &node.what else { continue };
+                let Some(h) = &t.hints else { continue };
+                self.formulas |= h.formula.is_some();
+                let at = (first + ri + 1, ci);
+                match h.auto_filter {
+                    Some(FilterEdge::Start) => {
+                        self.filter_start.get_or_insert(at);
+                    }
+                    Some(FilterEdge::End) => self.filter_end = Some((at.0, ci + cs - 1)),
+                    Some(FilterEdge::Both) => {
+                        self.filter_start.get_or_insert(at);
+                        self.filter_end = Some((at.0, ci + cs - 1));
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+
+    /// The range of the autofilter: from its start to its end column, down to the last row.
+    fn filter_range(&self) -> Option<String> {
+        let (row, col) = self.filter_start?;
+        let end_col = self.filter_end.map_or(col, |(_, c)| c).max(col);
+        let last = self.row_no.max(row);
+        Some(format!("{}{row}:{}{last}", column_name(col), column_name(end_col)))
     }
 
     fn add_page(&mut self, items: &[PrintItem], fonts: &FontSet, book_links: Option<&BookPageLinks>) -> crate::Result<()> {
@@ -235,6 +417,11 @@ impl<W: std::io::Write> XlsxStream<W> {
                 self.pages_done + 1
             )));
         }
+        if self.head.is_some() {
+            let freeze = self.freeze(&g, self.row_no);
+            self.write_head(freeze)?;
+        }
+        self.office_cells(&g, self.row_no);
         let (styles, pictures, merges, rows, names, options) =
             (&mut self.styles, &mut self.pictures, &mut self.merges, &mut self.rows, &self.names, &self.options);
         rows.clear();
@@ -276,7 +463,11 @@ impl<W: std::io::Write> XlsxStream<W> {
                 rows.push_str(&row_text);
                 rows.push_str("\" s=\"");
                 rows.push_str(&itoa(xf));
-                rows.push_str(if content.starts_with("<v>") { "\">" } else { "\" t=\"inlineStr\">" });
+                rows.push_str(if content.starts_with("<v>") || content.starts_with("<f>") {
+                    "\">"
+                } else {
+                    "\" t=\"inlineStr\">"
+                });
                 rows.push_str(&content);
                 rows.push_str("</c>");
             }
@@ -346,7 +537,12 @@ impl<W: std::io::Write> XlsxStream<W> {
         if self.pages_done > 0 {
             self.anchors.insert(0, (page_anchor(0), "$A$1".into()));
         }
-        let sheet = Worksheet { name: std::mem::take(&mut self.name), anchors: std::mem::take(&mut self.anchors) };
+        let sheet = Worksheet {
+            name: std::mem::take(&mut self.name),
+            anchors: std::mem::take(&mut self.anchors),
+            filter: self.filter_range(),
+            formulas: self.formulas,
+        };
         write_workbook(&mut self.zip, &self.styles, &[sheet])?;
         self.write_sheet_parts()?;
         self.zip.finish().map_err(io)
@@ -355,10 +551,18 @@ impl<W: std::io::Write> XlsxStream<W> {
     fn finish_sheet(mut self) -> crate::Result<(crate::zip::ZipStream<W>, Styles, Worksheet)> {
         self.close_sheet()?;
         self.write_sheet_parts()?;
-        Ok((self.zip, self.styles, Worksheet { name: self.name, anchors: self.anchors }))
+        let filter = self.filter_range();
+        Ok((self.zip, self.styles, Worksheet { name: self.name, anchors: self.anchors, filter, formulas: self.formulas }))
     }
 
     fn close_sheet(&mut self) -> crate::Result<()> {
+        if self.head.is_some() {
+            let freeze = (
+                self.office.xls_freeze_row.map_or(0, |r| r as usize - 1),
+                self.office.xls_freeze_column.map_or(0, |c| c as usize),
+            );
+            self.write_head(freeze)?;
+        }
         let mut end = String::new();
         if self.pages_done == 0 {
             // A report without pages: JasperReports still writes one empty row the height of a
@@ -371,6 +575,9 @@ impl<W: std::io::Write> XlsxStream<W> {
             );
         }
         end.push_str("</sheetData>\n");
+        if let Some(range) = self.filter_range() {
+            let _ = writeln!(end, "<autoFilter ref=\"{range}\"/>");
+        }
         if !self.merges.is_empty() {
             end.push_str("<mergeCells>\n");
             end.push_str(&self.merges);
@@ -436,6 +643,9 @@ fn workbook_zip<W: std::io::Write>(out: W, count: usize) -> crate::Result<crate:
 struct Worksheet {
     name: String,
     anchors: Vec<(String, String)>,
+    /// The range of the sheet's autofilter.
+    filter: Option<String>,
+    formulas: bool,
 }
 
 fn write_workbook<W: std::io::Write>(
@@ -454,6 +664,14 @@ fn write_workbook<W: std::io::Write>(
             let _ = writeln!(rels, " <Relationship Id=\"rId{index}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet{index}.xml\"/>");
         }
         let quoted = escape(&sheet.name.replace('\'', "''"));
+        if let Some(range) = &sheet.filter {
+            // Excel's name for the range of a sheet's autofilter.
+            let absolute = range.split(':').map(absolute_cell).collect::<Vec<_>>().join(":");
+            let _ = writeln!(
+                defined_names,
+                "<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"{i}\" hidden=\"1\">'{quoted}'!{absolute}</definedName>"
+            );
+        }
         for (name, cell) in &sheet.anchors {
             // A workbook-global name points to the first occurrence in document order.
             if sheets.len() == 1 || names.insert(name.to_ascii_lowercase()) {
@@ -464,6 +682,10 @@ fn write_workbook<W: std::io::Write>(
     rels.push_str("</Relationships>\n");
     if !defined_names.is_empty() {
         defined_names = format!("<definedNames>\n{defined_names}</definedNames>\n");
+    }
+    if sheets.iter().any(|s| s.formulas) {
+        // Formulas are written without their values: Excel works them out when it opens the file.
+        defined_names.push_str("<calcPr fullCalcOnLoad=\"1\"/>\n");
     }
     zip.add(
         "docProps/app.xml",
@@ -668,7 +890,8 @@ pub fn write_xlsx(doc: &PrintDocument, fonts: &FontSet, options: &XlsxOptions) -
                 options.clone(),
                 styles,
                 index + 1,
-            )?;
+            )?
+            .office(&doc.office);
             sheet.anchors.push((page_anchor(index), "$A$1".into()));
             for page in part.pages {
                 sheet.add_page(&page.items, fonts, Some(&book_links))?;
@@ -685,7 +908,8 @@ pub fn write_xlsx(doc: &PrintDocument, fonts: &FontSet, options: &XlsxOptions) -
         columns.add(&page.items);
     }
     let mut out =
-        XlsxStream::new(Vec::new(), columns, &doc.name, doc.page_width, doc.page_height, doc.landscape, options.clone())?;
+        XlsxStream::new(Vec::new(), columns, &doc.name, doc.page_width, doc.page_height, doc.landscape, options.clone())?
+            .office(&doc.office);
     for page in &doc.pages {
         out.add(&page.items, fonts)?;
     }
@@ -796,6 +1020,11 @@ fn java_float(v: f32) -> String {
     }
 }
 
+/// A color as SpreadsheetML writes it: opaque alpha, then red, green and blue (`FF336699`).
+fn argb(c: Color) -> String {
+    format!("FF{}", hex(c))
+}
+
 fn hex(c: Color) -> String {
     format!("{:02X}{:02X}{:02X}", c.r, c.g, c.b)
 }
@@ -831,6 +1060,8 @@ struct Styles {
     lookup: HashMap<String, usize>,
     /// The format of empty cells without a frame around them, the most common one.
     plain: Option<usize>,
+    /// The currency symbol of the report's locale, for `¤` in number patterns.
+    currency: Option<String>,
 }
 
 impl Styles {
@@ -843,13 +1074,14 @@ impl Styles {
             borders: vec!["<border><left/><right/><top/><bottom/><diagonal/></border>".into()],
             fills: vec![
                 "<fill><patternFill patternType=\"none\"/></fill>".into(),
-                "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFFFF\"/></patternFill></fill>".into(),
+                "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFFFFFF\"/></patternFill></fill>".into(),
             ],
             numfmts: Vec::new(),
             xfs: vec!["<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\" applyProtection=\"1\" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\"/>".into()],
             index: HashMap::new(),
             lookup: HashMap::new(),
             plain: None,
+            currency: None,
         }
     }
 
@@ -890,7 +1122,7 @@ impl Styles {
 
     fn diagonal(&mut self, up: bool, pen: Pen) -> usize {
         let diagonal = match border_style(pen) {
-            Some(s) => format!("<diagonal style=\"{s}\"><color rgb=\"{}\"/></diagonal>", hex(pen.color)),
+            Some(s) => format!("<diagonal style=\"{s}\"><color rgb=\"{}\"/></diagonal>", argb(pen.color)),
             None => "<diagonal></diagonal>".to_string(),
         };
         let attr = if up { "diagonalUp" } else { "diagonalDown" };
@@ -901,8 +1133,8 @@ impl Styles {
     fn border(&mut self, boxed: Option<Sides>) -> usize {
         let Some([top, left, bottom, right]) = boxed else { return 0 };
         let side = |name: &str, p: Pen| match border_style(p) {
-            Some(s) => format!("<{name} style=\"{s}\"><color rgb=\"{}\"/></{name}>", hex(p.color)),
-            None => format!("<{name}><color rgb=\"{}\"/></{name}>", hex(p.color)),
+            Some(s) => format!("<{name} style=\"{s}\"><color rgb=\"{}\"/></{name}>", argb(p.color)),
+            None => format!("<{name}><color rgb=\"{}\"/></{name}>", argb(p.color)),
         };
         let xml = format!(
             "<border>{}{}{}{}<diagonal></diagonal></border>",
@@ -920,7 +1152,7 @@ impl Styles {
             return i;
         }
         self.fills
-            .push(format!("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"{}\"/></patternFill></fill>", hex(back)));
+            .push(format!("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"{}\"/></patternFill></fill>", argb(back)));
         let fill = self.fills.len() - 1;
         self.xfs.push(format!(
             "<xf numFmtId=\"{numfmt}\" fontId=\"{font}\" fillId=\"{fill}\" borderId=\"{border}\" xfId=\"0\" applyAlignment=\"1\" applyProtection=\"1\" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\"><alignment {alignment}/><protection hidden=\"false\" locked=\"{locked}\"/></xf>"
@@ -951,14 +1183,15 @@ impl Styles {
             &mut self.fonts,
             &mut self.lookup,
             format!(
-                "<font><sz val=\"{}\"/><color rgb=\"{}\"/><name val=\"{}\"/><b val=\"{}\"/><i val=\"{}\"/><u val=\"{}\"/><strike val=\"{}\"/><family val=\"2\"/></font>",
-                java_float(f.size),
-                hex(t.color),
-                escape(&f.name),
+                // The order of CT_Font, as Open XML validators check it.
+                "<font><b val=\"{}\"/><i val=\"{}\"/><strike val=\"{}\"/><u val=\"{}\"/><sz val=\"{}\"/><color rgb=\"{}\"/><name val=\"{}\"/><family val=\"2\"/></font>",
                 f.bold,
                 f.italic,
+                f.strike,
                 if f.underline { "single" } else { "none" },
-                f.strike
+                java_float(f.size),
+                argb(t.color),
+                escape(&f.name)
             ),
         );
         let border = self.border(style.boxed);
@@ -985,26 +1218,33 @@ impl Styles {
             _ => "",
         };
         let alignment = format!("wrapText=\"true\" horizontal=\"{horizontal}\" vertical=\"{vertical}\"{rotation}");
-        let number = t.number.filter(|n| options.detect_cell_type && n.is_finite());
-        let numfmt = match (number, &t.pattern) {
-            (Some(_), Some(p)) => self.numfmt(p),
+        let hints = t.hints.as_deref();
+        let formula = hints.and_then(|h| h.formula.as_deref());
+        let number = t.number.filter(|n| (options.detect_cell_type || formula.is_some()) && n.is_finite());
+        let numfmt = match (number, hints.and_then(|h| h.xls_pattern.as_deref()), &t.pattern) {
+            (Some(_), Some(code), _) => Self::intern(&mut self.numfmts, &mut self.lookup, code.to_string()) + FIRST_NUMFMT,
+            (Some(_), None, Some(p)) => self.numfmt(p),
             _ => 0,
         };
         let back = style.back.unwrap_or(Color::WHITE);
         let xf = self.xf(font, back, border, numfmt, &alignment, true);
-        let content = match number {
-            Some(n) => format!("<v>{}</v>", java_double(n)),
-            None if t.text.is_empty() => String::new(),
-            None if t.runs.is_empty() => format!("<is><r>\n<t xml:space=\"preserve\">{}</t></r>\n</is>", escape(&t.text)),
-            None => rich_runs(t),
+        let content = match (formula, number) {
+            (Some(f), Some(n)) => format!("<f>{}</f><v>{}</v>", escape(f), java_double(n)),
+            (Some(f), None) => format!("<f>{}</f>", escape(f)),
+            (None, Some(n)) => format!("<v>{}</v>", java_double(n)),
+            (None, None) => match () {
+                _ if t.text.is_empty() => String::new(),
+                _ if t.runs.is_empty() => format!("<is><r>\n<t xml:space=\"preserve\">{}</t></r>\n</is>", escape(&t.text)),
+                _ => rich_runs(t),
+            },
         };
         (xf, content)
     }
 
     fn numfmt(&mut self, pattern: &str) -> usize {
-        let code = excel_pattern(pattern);
+        let code = crate::office::excel_number_format(pattern, self.currency.as_deref());
         let i = Self::intern(&mut self.numfmts, &mut self.lookup, code);
-        164 + i
+        FIRST_NUMFMT + i
     }
 
     fn xml(&self) -> String {
@@ -1012,7 +1252,7 @@ impl Styles {
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">\n<numFmts>\n<numFmt numFmtId=\"0\" formatCode=\"General\"/>\n",
         );
         for (i, code) in self.numfmts.iter().enumerate() {
-            let _ = writeln!(s, "<numFmt numFmtId=\"{}\" formatCode=\"{}\"/>", 164 + i, escape(code));
+            let _ = writeln!(s, "<numFmt numFmtId=\"{}\" formatCode=\"{}\"/>", FIRST_NUMFMT + i, escape(code));
         }
         s.push_str("</numFmts>\n<fonts>\n");
         for f in &self.fonts {
@@ -1046,18 +1286,17 @@ fn rich_runs(t: &CellInfo) -> String {
         let Some(text) = t.text.get(run.start..run.end) else { continue };
         let st = &run.style;
         let f = &st.font;
-        let _ = write!(
-            out,
-            "<r>\n       <rPr>\n        <rFont val=\"{}\"/>\n        <color rgb=\"{}\" />\n        <sz val=\"{}\" />\n",
-            escape(&f.name),
-            hex(st.color),
-            java_float(f.size)
-        );
+        // The order of CT_RPrElt as Open XML validators check it: the font, bold, italic and
+        // strike, then the color and size, then underline and the vertical alignment.
+        let _ = writeln!(out, "<r>\n       <rPr>\n        <rFont val=\"{}\"/>", escape(&f.name));
+        for (on, tag) in [(f.bold, "<b val=\"true\"/>"), (f.italic, "<i val=\"true\"/>"), (f.strike, "<strike val=\"true\"/>")] {
+            if on {
+                let _ = writeln!(out, "        {tag}");
+            }
+        }
+        let _ = writeln!(out, "        <color rgb=\"{}\" />\n        <sz val=\"{}\" />", argb(st.color), java_float(f.size));
         for (on, tag) in [
-            (f.bold, "<b val=\"true\"/>"),
-            (f.italic, "<i val=\"true\"/>"),
             (f.underline, "<u val=\"single\"/>"),
-            (f.strike, "<strike val=\"true\"/>"),
             (st.script == Script::Super, "<vertAlign val=\"superscript\" />"),
             (st.script == Script::Sub, "<vertAlign val=\"subscript\" />"),
         ] {
@@ -1069,6 +1308,12 @@ fn rich_runs(t: &CellInfo) -> String {
     }
     out.push_str("</is>");
     out
+}
+
+/// A cell reference with `$` before its column and its row (`$A$1`).
+fn absolute_cell(cell: &str) -> String {
+    let split = cell.find(|c: char| c.is_ascii_digit()).unwrap_or(cell.len());
+    format!("${}${}", &cell[..split], &cell[split..])
 }
 
 /// The XLSX border style of a pen (`XlsxBorderInfo.borderStyle`).
@@ -1088,11 +1333,8 @@ fn border_style(p: Pen) -> Option<&'static str> {
     })
 }
 
-/// A Java number pattern as an Excel format code. The pattern languages share digits,
-/// grouping, decimals, percent and literal text; Java's currency sign has no equivalent.
-fn excel_pattern(p: &str) -> String {
-    p.replace('¤', "$")
-}
+/// The first number format of a workbook's own (those before are Excel's).
+const FIRST_NUMFMT: usize = 164;
 
 /// Like Java's `Double.toString` for ordinary values (`3885.0`, `0.25`).
 fn java_double(v: f64) -> String {
@@ -1329,12 +1571,79 @@ mod tests {
         let doc = r.fill(&report, &records, params).unwrap();
         let parts = crate::zip::tests::read(&write_xlsx(&doc, &r.fonts, &XlsxOptions::default()).unwrap());
         for (part, file) in [("xl/worksheets/sheet1.xml", "sheet1.xml"), ("xl/styles.xml", "styles.xml")] {
-            let ours = parts.iter().find(|(n, _)| n == part).map(|(_, d)| String::from_utf8_lossy(d).to_string());
-            let theirs = read(&format!("jasper-xlsx/{file}")).unwrap();
+            let ours = parts.iter().find(|(n, _)| n == part).map(|(_, d)| canonical(&String::from_utf8_lossy(d)));
+            let theirs = canonical(&read(&format!("jasper-xlsx/{file}")).unwrap());
             assert!(ours.as_deref() == Some(theirs.as_str()), "{name}: {part} differs from JasperReports'");
         }
         let csv = crate::csv::write_csv(&doc, &Default::default());
         assert_eq!(csv, read("jasper-xlsx/report.csv").unwrap(), "{name}: CSV differs from JasperReports'");
+    }
+
+    /// SpreadsheetML as JasperReports writes it and as ferroreport does (#298) in one form:
+    /// opaque ARGB colors (`FF336699`) as RGB, and the properties of fonts and of rich text runs
+    /// in one order, so that only differences that show remain.
+    fn canonical(xml: &str) -> String {
+        let mut out = String::with_capacity(xml.len());
+        let mut rest = xml;
+        while let Some(i) = rest.find("rgb=\"FF") {
+            let digits = &rest[i + 7..];
+            let hex = digits.len() >= 7 && digits[..6].chars().all(|c| c.is_ascii_hexdigit()) && digits.as_bytes()[6] == b'"';
+            out.push_str(&rest[..i + 5]);
+            rest = if hex { &rest[i + 7..] } else { &rest[i + 5..] };
+        }
+        out.push_str(rest);
+        for (open, close) in [("<font>", "</font>"), ("<rPr>", "</rPr>")] {
+            let mut sorted = String::with_capacity(out.len());
+            let mut rest = out.as_str();
+            while let Some(i) = rest.find(open) {
+                let Some(j) = rest[i..].find(close) else { break };
+                sorted.push_str(&rest[..i + open.len()]);
+                let inner = &rest[i + open.len()..i + j];
+                let mut children: Vec<String> = inner
+                    .split('<')
+                    .map(str::trim)
+                    .filter(|c| !c.is_empty())
+                    .map(|c| format!("<{}", c.replace(" />", "/>")))
+                    .collect();
+                children.sort();
+                sorted.push_str(&children.concat());
+                sorted.push_str(close);
+                rest = &rest[i + j + close.len()..];
+            }
+            sorted.push_str(rest);
+            out = sorted;
+        }
+        out
+    }
+
+    #[test]
+    fn styles_are_valid_spreadsheetml() {
+        // #298: colors with their alpha, and font properties in the schema's order.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/08-styles-and-shapes");
+        let template = std::fs::read_to_string(dir.join("report.jrxml")).unwrap();
+        let rows: serde_json::Value = std::fs::read_to_string(dir.join("data.json"))
+            .map(|t| serde_json::from_str(&t).unwrap())
+            .unwrap_or(serde_json::json!([]));
+        let xlsx = crate::Renderer::new()
+            .resource_dir(&dir)
+            .render_json_as(&template, &rows, &serde_json::json!({}), crate::Format::Xlsx)
+            .unwrap();
+        let parts = crate::zip::tests::read(&xlsx);
+        let styles = String::from_utf8_lossy(&parts.iter().find(|(n, _)| n == "xl/styles.xml").unwrap().1).to_string();
+        for color in styles.split("rgb=\"").skip(1) {
+            let value = color.split('"').next().unwrap();
+            assert!(value.len() == 8 && value.starts_with("FF"), "{value}");
+        }
+        for font in styles.split("<font>").skip(2) {
+            let font = font.split("</font>").next().unwrap();
+            let order = ["<b ", "<i ", "<strike ", "<u ", "<sz ", "<color ", "<name ", "<family "];
+            let at: Vec<usize> = order.iter().map(|t| font.find(t).unwrap_or_else(|| panic!("{t} in {font}"))).collect();
+            assert!(at.windows(2).all(|w| w[0] < w[1]), "{font}");
+        }
+        assert_eq!(
+            canonical("<font><sz val=\"9\"/><b val=\"true\"/><color rgb=\"FF00FF00\"/></font>"),
+            canonical("<font><b val=\"true\"/><color rgb=\"00FF00\"/><sz val=\"9\"/></font>")
+        );
     }
 
     #[test]

@@ -363,6 +363,7 @@ ferroreport serve [options]</pre>
         <tr><td><code>-o, --output &lt;file&gt;</code></td><td>Output file (default: the template name with <code>.pdf</code>). The extension picks the format: <code>.pdf</code>, <code>.xlsx</code>, <code>.docx</code>, <code>.pptx</code>, <code>.ods</code>, <code>.odt</code>, <code>.csv</code> or <code>.html</code>. <code>-</code> writes to standard output</td></tr>
         <tr><td class="long"><code>-f, --format &lt;pdf|xlsx|docx|pptx|ods|odt|csv|html&gt;</code></td><td>Output format, when the file name does not say it (for example with <code>-o -</code>)</td></tr>
         <tr><td><code>--xlsx-numbers</code></td><td>In Excel and ODS, writes numbers as numbers with their format pattern instead of as the formatted text. See <a href="#excel">Excel and CSV</a></td></tr>
+        <tr><td><code>--docx-flow</code></td><td>In Word, writes a document that flows as text (paragraphs, Word headings, lists and tables) instead of a table per page. See <a href="https://github.com/cristianEncarnacion/ferroreport/blob/main/docs/office.md">Office exports</a></td></tr>
         <tr><td><code>--csv-safe</code></td><td>In CSV, puts an apostrophe before values a spreadsheet would run as a formula. Use it when the data comes from other people</td></tr>
         <tr><td><code>--tagged</code></td><td>In PDF, says what the content is, for screen readers. See <a href="#tagged">Accessible PDFs</a></td></tr>
         <tr><td><code>--pdfa &lt;2b|2u|2a|3b|3u|3a&gt;</code></td><td>Writes PDF/A. See <a href="#pdf">PDF/A, attachments, encryption</a></td></tr>
@@ -481,7 +482,7 @@ compared with JasperReports: 46 the same pages and text, 0 differ, 2 JasperRepor
         <tr><td><code>POST /render/&lt;name&gt;</code></td><td>Renders <code>&lt;name&gt;.jrxml</code> from the templates directory (subfolders allowed: <code>/render/sales/invoice</code>)</td><td><code>application/pdf</code>, or the Excel or CSV file with <code>format</code></td></tr>
         <tr><td><code>POST /render</code></td><td>Renders the template sent in the request</td><td><code>application/pdf</code>, or the Excel or CSV file with <code>format</code></td></tr>
         <tr><td><code>POST /inspect</code></td><td>Reports a template's parameters, fields and unsupported features</td><td>JSON</td></tr>
-        <tr><td><code>GET /health</code></td><td>For load balancers. Answers without the token</td><td><code>{"status": "ok", "version": "1.9.0"}</code></td></tr>
+        <tr><td><code>GET /health</code></td><td>For load balancers. Answers without the token</td><td><code>{"status": "ok", "version": "1.10.0"}</code></td></tr>
         <tr><td><code>GET /metrics</code></td><td>Counters for Prometheus: renders, errors, renders stopped by a limit, renders stopped because the client left, documents sent as they rendered, time spent, pages, rows, bytes sent, template cache hits and misses, renders in flight, disk in use for documents; render time by output format as a histogram (<code>ferroreport_render_duration_seconds</code>, with a <code>format</code> label and buckets from 5 ms to 60 s, for percentiles and alerts) and the version (<code>ferroreport_build_info</code>)</td><td>Prometheus text</td></tr>
       </table>
       <p>The request body is JSON:</p>
@@ -496,6 +497,7 @@ compared with JasperReports: 46 the same pages and text, 0 differ, 2 JasperRepor
         <tr><td><code>pdfa</code></td><td><code>"2b"</code>, <code>"2u"</code>, <code>"2a"</code>, <code>"3b"</code>, <code>"3u"</code> or <code>"3a"</code> for PDF/A. See <a href="#pdf">PDF/A, attachments, encryption</a></td></tr>
         <tr><td><code>password</code>, <code>ownerPassword</code>, <code>permissions</code></td><td>Encrypt the PDF: the password that opens it, the one that lifts the permissions, and what is allowed without it (a list or a text with commas)</td></tr>
         <tr><td><code>csvSafe</code>, <code>xlsxNumbers</code></td><td><code>true</code> to guard CSV against spreadsheet formulas in the data, or to write numbers as numbers in Excel and ODS. See <a href="#excel">Excel and CSV</a></td></tr>
+        <tr><td><code>docxFlow</code></td><td><code>true</code> for a Word document that flows as text instead of a table per page. The answer's <code>X-Report-Pages</code> header has the page count</td></tr>
         <tr><td><code>resources</code></td><td>Images and subreport templates as base64, by the path the template uses: <code>{"logo.png": "iVBOR..."}</code>. Not with a template that uses <code>--db</code></td></tr>
         <tr><td><code>template</code></td><td><code>POST /render</code> and <code>/inspect</code> only: the JRXML source text</td></tr>
         <tr><td><code>templateName</code></td><td><code>POST /render</code> only: a template from the templates directory, instead of <code>template</code></td></tr>
@@ -627,9 +629,12 @@ writeFileSync("invoice.xlsx", render(template, rows, params, { format: "xlsx" })
         <code>"pdf"</code> (default), <code>"xlsx"</code>, <code>"docx"</code>, <code>"pptx"</code>, <code>"ods"</code>, <code>"odt"</code>, <code>"html"</code> or <code>"csv"</code> (UTF-8 bytes). Also <code>maxPages</code> (stop a
         report that grows past that many pages), <code>maxRows</code> (stop one that reads more than that many rows),
         <code>csvSafe</code> (guard CSV against spreadsheet formulas in the data) and
-        <code>xlsxNumbers</code> (numbers as numbers in Excel and ODS). For PDF: <code>tagged</code>, <code>pdfa</code> (<code>"3b"</code>...),
+        <code>xlsxNumbers</code> (numbers as numbers in Excel and ODS), <code>docxFlow</code> (a Word document that flows as text) and
+        <code>fonts</code> (<code>[{ family, data, bold, italic }]</code>: TrueType or OpenType fonts for this render). For PDF: <code>tagged</code>, <code>pdfa</code> (<code>"3b"</code>...),
         <code>attachments</code> (<code>[{ name, data, mime }]</code>), and <code>password</code>, <code>ownerPassword</code> and
-        <code>permissions</code> to encrypt it (see <a href="#pdf">PDF/A, attachments, encryption</a>).</p>
+        <code>permissions</code> to encrypt it (see <a href="#pdf">PDF/A, attachments, encryption</a>).
+        <code>renderDocument(template, data, params, options)</code> takes the same arguments and returns
+        <code>{ bytes, pages, rows }</code>: the file, its pages (slides in PowerPoint) and the rows read.</p>
       <p>In a browser, or with a bundler that picks the web build, load the engine once before the first render:</p>
 <pre data-lang="js">import init, { render } from "ferroreport";
 await init();
@@ -664,7 +669,8 @@ stats = ferroreport.render_to_file("sales.jrxml", "sales.pdf", data_file="sales.
 print(stats)                               # {"pages": 23810, "rows": 1000000}</pre>
       <table>
         <tr><th>Function</th><th>Does</th></tr>
-        <tr><td class="long"><code>render(template, data=None, params=None, *, locale, resources, resource_dirs, now, format, max_pages, max_rows, timeout, csv_safe, xlsx_numbers, tagged, pdfa, attachments, password, owner_password, permissions)</code></td><td>Returns the file as <code>bytes</code>: PDF by default, Excel with <code>format="xlsx"</code>, Word with <code>format="docx"</code>, PowerPoint with <code>format="pptx"</code>, OpenDocument with <code>format="ods"</code> or <code>format="odt"</code>, CSV with <code>format="csv"</code>, HTML with <code>format="html"</code>. <code>max_pages</code>, <code>max_rows</code> and <code>timeout</code> (seconds) stop a report that grows past what you expect; <code>pdfa</code>, <code>attachments</code> and the passwords and <code>permissions</code> are described in <a href="#pdf">PDF/A, attachments, encryption</a></td></tr>
+        <tr><td class="long"><code>render(template, data=None, params=None, *, locale, resources, resource_dirs, now, format, max_pages, max_rows, timeout, csv_safe, xlsx_numbers, tagged, pdfa, attachments, password, owner_password, permissions, docx_flow, fonts)</code></td><td>Returns the file as <code>bytes</code>: PDF by default, Excel with <code>format="xlsx"</code>, Word with <code>format="docx"</code>, PowerPoint with <code>format="pptx"</code>, OpenDocument with <code>format="ods"</code> or <code>format="odt"</code>, CSV with <code>format="csv"</code>, HTML with <code>format="html"</code>. <code>max_pages</code>, <code>max_rows</code> and <code>timeout</code> (seconds) stop a report that grows past what you expect; <code>pdfa</code>, <code>attachments</code> and the passwords and <code>permissions</code> are described in <a href="#pdf">PDF/A, attachments, encryption</a></td></tr>
+        <tr><td class="long"><code>render_document(template, data=None, params=None, *, ...)</code></td><td>The same arguments as <code>render</code>; returns <code>{"bytes", "pages", "rows"}</code>: the file, its pages and the rows read, in one call. <code>docx_flow=True</code> writes Word that flows as text; <code>fonts=[{"family": "Inter", "data": bytes or path}]</code> registers fonts for the render</td></tr>
         <tr><td class="long"><code>render_to_file(template, output, data=None, params=None, *, data_file, ...)</code></td><td>Same arguments; writes the file to <code>output</code> as it is made and returns <code>{"pages", "rows"}</code>. Without <code>format</code>, the extension (<code>.pdf</code>, <code>.xlsx</code>, <code>.docx</code>, <code>.pptx</code>, <code>.ods</code>, <code>.odt</code>, <code>.csv</code>, <code>.html</code>) decides. <code>data_file</code> is a file of rows (a JSON array or one object per line) read as the report needs it, instead of <code>data</code></td></tr>
         <tr><td><code>inspect(template)</code></td><td>Returns a dict with <code>name</code>, <code>parameters</code>, <code>fields</code> and <code>warnings</code></td></tr>
         <tr><td><code>convert(template, to="ferro")</code></td><td>Returns the template rewritten, as <code>.ferro</code> or (<code>to="jrxml"</code>) JRXML 7. See <a href="#ferro">Templates in .ferro</a></td></tr>
@@ -693,7 +699,7 @@ def invoice_pdf(pk: int):
 &lt;dependency&gt;
   &lt;groupId&gt;io.github.cristianencarnacion&lt;/groupId&gt;
   &lt;artifactId&gt;ferroreport&lt;/artifactId&gt;
-  &lt;version&gt;1.9.0&lt;/version&gt;
+  &lt;version&gt;1.10.0&lt;/version&gt;
 &lt;/dependency&gt;</pre>
 <pre data-lang="java">Ferroreport reports = Ferroreport.local();
 

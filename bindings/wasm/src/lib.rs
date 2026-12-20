@@ -47,6 +47,33 @@ fn resources(options: &JsValue) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
+/// A font to register: its family, whether it is bold and italic, and the font file's bytes.
+type FontFile = (String, bool, bool, Vec<u8>);
+
+/// `options.fonts`: each entry is `{ family: string, data: Uint8Array, bold?: boolean, italic?: boolean }`.
+fn fonts(options: &JsValue) -> Result<Vec<FontFile>, JsError> {
+    let fonts = get(options, "fonts");
+    if fonts.is_undefined() || fonts.is_null() {
+        return Ok(Vec::new());
+    }
+    if !js_sys::Array::is_array(&fonts) {
+        return Err(JsError::new("options.fonts: give an array of { family, data, bold?, italic? }"));
+    }
+    js_sys::Array::from(&fonts)
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            let family =
+                get(&f, "family").as_string().ok_or_else(|| JsError::new(&format!("options.fonts[{i}] needs a family")))?;
+            let data = get(&f, "data");
+            if data.is_undefined() || data.is_null() || data.is_string() {
+                return Err(JsError::new(&format!("options.fonts[{i}] ({family}) needs data: the font file's bytes")));
+            }
+            Ok((family, get(&f, "bold").is_truthy(), get(&f, "italic").is_truthy(), Uint8Array::new(&data).to_vec()))
+        })
+        .collect()
+}
+
 /// Renders a JRXML template to PDF (or to Excel or CSV with `options.format`).
 ///
 /// - `template`: the JRXML source.
@@ -66,8 +93,36 @@ fn resources(options: &JsValue) -> Vec<(String, Vec<u8>)> {
 ///   more than that many rows (those of its subreports and datasets too); `csvSafe` puts an
 ///   apostrophe before CSV values a spreadsheet would run as a formula; `xlsxNumbers` writes
 ///   numbers as numbers in Excel and ODS instead of formatted text.
+///   `fonts` registers TrueType or OpenType fonts for this render, by the family name templates
+///   use (`[{ family: "Inter", data: bytes, bold?: false, italic?: false }]`), and `docxFlow`
+///   writes a Word document that flows as text (headings, lists, tables) instead of a table per page.
 #[wasm_bindgen]
 pub fn render(template: &str, data: JsValue, params: JsValue, options: JsValue) -> Result<Vec<u8>, JsError> {
+    let (mut r, rows, params, format) = renderer(data, params, &options)?;
+    r.render_json_as(template, &rows, &params, format).map_err(js_err)
+}
+
+/// Like `render`, returning `{ bytes: Uint8Array, pages: number, rows: number }`: the file,
+/// its number of pages (slides in PowerPoint) and the rows read, in one call.
+#[wasm_bindgen(js_name = renderDocument)]
+pub fn render_document(template: &str, data: JsValue, params: JsValue, options: JsValue) -> Result<JsValue, JsError> {
+    let (mut r, rows, params, format) = renderer(data, params, &options)?;
+    let done = r.render_document_json(template, &rows, &params, format).map_err(js_err)?;
+    let out = Object::new();
+    let set = |k: &str, v: &JsValue| Reflect::set(&out, &JsValue::from_str(k), v).map(|_| ());
+    set("bytes", &Uint8Array::from(done.bytes.as_slice()).into()).map_err(|_| JsError::new("cannot build the result"))?;
+    set("pages", &JsValue::from_f64(done.pages as f64)).map_err(|_| JsError::new("cannot build the result"))?;
+    set("rows", &JsValue::from_f64(done.rows as f64)).map_err(|_| JsError::new("cannot build the result"))?;
+    Ok(out.into())
+}
+
+/// The renderer `options` describe, with the rows, parameters and format of a render.
+fn renderer(
+    data: JsValue,
+    params: JsValue,
+    options: &JsValue,
+) -> Result<(ferroreport::Renderer, serde_json::Value, serde_json::Value, ferroreport::Format), JsError> {
+    let options = options.clone();
     let rows = to_json(&data, serde_json::Value::Array(Vec::new()))?;
     let params = to_json(&params, serde_json::Value::Object(Default::default()))?;
     let locale = get(&options, "locale").as_string().unwrap_or_else(|| "en_US".into());
@@ -79,6 +134,7 @@ pub fn render(template: &str, data: JsValue, params: JsValue, options: JsValue) 
         .max_rows(get(&options, "maxRows").as_f64().map(|n| n.max(0.0) as usize))
         .xlsx_options(ferroreport::xlsx::XlsxOptions { detect_cell_type: get(&options, "xlsxNumbers").is_truthy() })
         .tagged(get(&options, "tagged").is_truthy())
+        .docx_flow(get(&options, "docxFlow").is_truthy())
         .csv_options(ferroreport::csv::CsvOptions { guard_formulas: get(&options, "csvSafe").is_truthy(), ..Default::default() });
     if let Some(p) = get(&options, "pdfa").as_string() {
         let pdfa = ferroreport::pdf::PdfA::parse(&p)
@@ -137,13 +193,16 @@ pub fn render(template: &str, data: JsValue, params: JsValue, options: JsValue) 
     for (name, bytes) in resources(&options) {
         r.add_resource(&name, bytes);
     }
+    for (family, bold, italic, bytes) in fonts(&options)? {
+        r.register_font(&family, bold, italic, bytes).map_err(|e| JsError::new(&format!("options.fonts ({family}): {e}")))?;
+    }
     let format = match get(&options, "format").as_string() {
         Some(f) => ferroreport::Format::parse(&f).ok_or_else(|| {
             JsError::new(&format!("options.format: unknown format `{f}` (pdf, xlsx, docx, pptx, ods, odt, csv or html)"))
         })?,
         None => ferroreport::Format::Pdf,
     };
-    r.render_json_as(template, &rows, &params, format).map_err(js_err)
+    Ok((r, rows, params, format))
 }
 
 /// Parses a template: `{ name, parameters, fields, warnings }`, where `warnings` lists what

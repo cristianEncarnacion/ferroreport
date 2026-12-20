@@ -7,6 +7,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 #[cfg(test)]
+pub(crate) mod structure;
+#[cfg(test)]
 mod tests;
 
 pub(crate) const RELATIONSHIPS_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";

@@ -17,6 +17,7 @@ Usage: tools/compare.py [--oracle PATH] [--dpi N] [--only NAME] [--out DIR]
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -30,9 +31,31 @@ ROOT = Path(__file__).resolve().parent.parent
 MATCH_THRESHOLD = 0.0015  # share of pixels allowed to differ (anti-aliasing noise)
 
 
+# What pdftoppm says when the PDF names a font that is not embedded and the machine has no
+# font for it: it draws the text in a fallback, which can hide differences in its glyphs (#299).
+FONT_DIAGNOSTIC = re.compile(r"No display font for|Couldn't find a font for|font substitut", re.I)
+
+
+def rasterize_with_diagnostics(pdf: Path, dpi: int, prefix: Path) -> tuple:
+    """The page pictures of a PDF, and the font messages pdftoppm wrote while drawing them
+    (each once, in order)."""
+    p = subprocess.run(["pdftoppm", "-r", str(dpi), "-gray", "-png", str(pdf), str(prefix)],
+                       capture_output=True, text=True, errors="replace")
+    if p.returncode != 0:
+        raise subprocess.CalledProcessError(p.returncode, p.args, p.stdout, p.stderr)
+    messages = []
+    for line in p.stderr.splitlines():
+        line = line.strip()
+        if line and FONT_DIAGNOSTIC.search(line) and line not in messages:
+            messages.append(line)
+    return sorted(prefix.parent.glob(prefix.name + "*.png")), messages
+
+
 def rasterize(pdf: Path, dpi: int, prefix: Path) -> list:
-    subprocess.run(["pdftoppm", "-r", str(dpi), "-gray", "-png", str(pdf), str(prefix)], check=True)
-    return sorted(prefix.parent.glob(prefix.name + "*.png"))
+    pages, messages = rasterize_with_diagnostics(pdf, dpi, prefix)
+    for m in messages:
+        print(f"pdftoppm ({pdf.name}): {m}", file=sys.stderr)
+    return pages
 
 
 def load(path: Path) -> np.ndarray:

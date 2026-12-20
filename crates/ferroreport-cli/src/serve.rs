@@ -5,7 +5,8 @@
 //!                           "data": [...], "params": {...}, "locale": "es_DO",
 //!                           "resources": {"logo.png": "<base64>"},
 //!                           "format": "pdf" | "xlsx" | "docx" | "pptx" | "ods" | "odt" | "csv" | "html",
-//!                           "csvSafe": true, "xlsxNumbers": true, "tagged": true} -> the file
+//!                           "csvSafe": true, "xlsxNumbers": true, "docxFlow": true,
+//!                           "tagged": true} -> the file (X-Report-Pages: its pages)
 //! POST /render/<name>      {"data": [...], "params": {...}}  (template from --templates)
 //! POST /inspect            {"template": "..."}                          -> JSON
 //! GET  /health                                                          -> JSON
@@ -503,6 +504,7 @@ struct Job {
     pdfa: Option<ferroreport::pdf::PdfA>,
     encryption: Option<ferroreport::crypt::Encryption>,
     xlsx_numbers: bool,
+    docx_flow: bool,
     limits: ferroreport::Limits,
     max_rows: Option<usize>,
     params: serde_json::Value,
@@ -681,6 +683,7 @@ fn prepare(
             }
         },
         xlsx_numbers: flag("xlsxNumbers"),
+        docx_flow: flag("docxFlow"),
         limits: cfg.limits,
         max_rows: cfg.max_rows,
         params,
@@ -707,7 +710,8 @@ impl Job {
             .pdfa(self.pdfa)
             .encrypt(self.encryption.clone())
             .csv_options(ferroreport::csv::CsvOptions { guard_formulas: self.csv_safe, ..Default::default() })
-            .xlsx_options(ferroreport::xlsx::XlsxOptions { detect_cell_type: self.xlsx_numbers });
+            .xlsx_options(ferroreport::xlsx::XlsxOptions { detect_cell_type: self.xlsx_numbers })
+            .docx_flow(self.docx_flow);
         for d in &self.dirs {
             r = r.resource_dir(d);
         }

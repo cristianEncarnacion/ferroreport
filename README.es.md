@@ -21,7 +21,7 @@ mitad del tamaño de un JRXML y accesible por defecto. Frente al propio JasperRe
 [Descargas](https://github.com/cristianEncarnacion/ferroreport/releases) ·
 [Docker](https://github.com/cristianEncarnacion/ferroreport/pkgs/container/ferroreport)
 
-> Estado: **estable desde la 1.0; la última versión es la 1.9.0** ([qué trajo cada versión](CHANGELOG.md)).
+> Estado: **estable desde la 1.0; la última versión es la 1.10.0** ([qué trajo cada versión](CHANGELOG.md)).
 > Las 48 plantillas comparables de la batería de pruebas salen píxel por píxel igual que en JasperReports 6.20, incluyendo bandas divididas entre páginas,
 > imágenes (también SVG), subreportes, tablas, listas, crosstabs, códigos QR, PDF417, Barbecue
 > y de barras, enlaces, texto con formato y varias columnas; los gráficos se dibujan como los
@@ -92,10 +92,14 @@ mitad del tamaño de un JRXML y accesible por defecto. Frente al propio JasperRe
 - **JavaScript/TypeScript:** `npm install ferroreport` y
   `render(plantilla, filas, parametros, { locale: "es_DO" })` devuelve el PDF; con
   `{ format: "xlsx" }`, `"docx"`, `"pptx"`, `"ods"`, `"odt"` o `"csv"`, el Excel, el Word, el
-  PowerPoint, el OpenDocument o el CSV.
+  PowerPoint, el OpenDocument o el CSV. `renderDocument(...)` devuelve en un solo llamado
+  `{ bytes, pages, rows }` (el archivo, sus páginas y las filas leídas), y la opción
+  `fonts: [{ family: "Inter", data: bytes, bold?: false, italic?: false }]` registra fuentes
+  para ese render.
 - **Python:** `pip install ferroreport` y
   `ferroreport.render("factura.jrxml", filas, parametros, locale="es_DO")` (agrega
-  `format="xlsx"`, `"docx"`, `"pptx"`, `"ods"`, `"odt"` o `"csv"`, o usa `render_to_file(..., "factura.xlsx", ...)`).
+  `format="xlsx"`, `"docx"`, `"pptx"`, `"ods"`, `"odt"` o `"csv"`, o usa `render_to_file(..., "factura.xlsx", ...)`);
+  `render_document(...)` devuelve `{"bytes", "pages", "rows"}` en un solo llamado.
 - **Cualquier lenguaje por HTTP:**
   `docker run -p 8080:8080 -v "$PWD/plantillas:/templates" -e FERROREPORT_TEMPLATES=/templates -e FERROREPORT_TOKEN=cambiame ghcr.io/cristianencarnacion/ferroreport`
   y luego `POST /render/factura` con `Authorization: Bearer cambiame` y
@@ -112,7 +116,7 @@ mitad del tamaño de un JRXML y accesible por defecto. Frente al propio JasperRe
   las páginas, filas y bytes, y el error. Nunca lleva el token, el cuerpo, los valores de los
   parámetros ni las filas, salvo que un mensaje de error puede citar el valor que no se pudo leer.
   [Los campos](https://cristianencarnacion.github.io/ferroreport/es/docs.html#http-log).
-- **Java:** la dependencia `io.github.cristianencarnacion:ferroreport:1.9.0` de Maven Central
+- **Java:** la dependencia `io.github.cristianencarnacion:ferroreport:1.10.0` de Maven Central
   (Java 11 o más nuevo, sin dependencias ni JasperReports) y
   `Ferroreport.local().template(Path.of("factura.jrxml")).rows(lineas).param("CLIENTE", "Caribe").render()`;
   con `.rows(resultSet).renderTo(Path.of("ventas.pdf"))` un query va directo al archivo sin
@@ -396,8 +400,20 @@ lista), así que el JRXML convertido funciona también en JasperReports:
   las páginas en una hoja con el nombre del reporte, cada texto en las celdas que cubre
   (combinadas) con su fuente, colores, bordes y alineación; líneas como bordes, imágenes sobre sus
   celdas, y gráficos y códigos de barras como imágenes (al doble de resolución que Jasper). Los
-  valores van como texto formateado, igual que en Jasper; con `--xlsx-numbers` los números van
-  como números con su formato.
+  valores van como texto formateado, igual que en Jasper; con `--xlsx-numbers` (o la propiedad
+  `net.sf.jasperreports.export.xls.detect.cell.type`) los números van como números con su
+  formato, el texto entre comillas y la moneda del locale incluidos (`¤#,##0.00` en `es_DO` es
+  `"RD$"#,##0.00`), o el de `net.sf.jasperreports.export.xls.pattern`. También las propiedades
+  de Excel de JasperReports: fórmulas (`net.sf.jasperreports.export.xls.formula`, fija o con
+  `<propertyExpression>`, por ejemplo `"SUM(C5:C" + ($V{REPORT_COUNT} + 4) + ")"`), autofiltro
+  (`...xls.auto.filter`: `Start`, `End`), filas y columnas inmovilizadas (`...freeze.row.edge`,
+  `...freeze.column.edge` en un elemento de la primera página, o `...freeze.row` y
+  `...freeze.column` en el reporte) y columnas tan anchas como su texto más ancho
+  (`...auto.fit.column`). Los estilos son SpreadsheetML válido para el validador del Open XML SDK
+  (#298).
+- `isIgnorePagination="true"` (o el parámetro `IS_IGNORE_PAGINATION`, que gana) llena el reporte
+  en una sola página tan alta como su contenido, como JasperReports: en Excel, un solo bloque
+  de filas con los encabezados una vez.
 - Crosstabs (tablas cruzadas): grupos de filas y columnas con totales al inicio o al final,
   varias medidas (suma, conteo, promedio, máximo, mínimo...), porcentajes del total general,
   orden por totales (`orderByExpression`), totales con `$V{medida_grupo_ALL}`,
@@ -409,12 +425,26 @@ lista), así que el JRXML convertido funciona también en JasperReports:
   celdas que cubre, con sus fuentes, colores, bordes e imágenes, y el espaciado antes y después,
   las sangrías, las tabulaciones y el interlineado de cada texto como propiedades del párrafo
   (también en ODT).
+- Word que fluye como un documento normal (`--docx-flow`, `Renderer::docx_flow(true)`,
+  `docxFlow: true` en npm, `docx_flow=True` en Python, `"docxFlow": true` por HTTP, o la
+  propiedad `ferroreport.export.docx.flow="true"` de la plantilla): párrafos; los textos
+  marcados `h1` a `h6` con los estilos *Título 1* a *Título 6* de Word (el panel de navegación y
+  el índice los encuentran; `ferroreport.export.docx.toc="true"` pone un índice al inicio);
+  listas reales (líneas que empiezan con viñeta o número, y textos con
+  `ferroreport.export.docx.list` `bullet` o `number`); tablas reales de Word con la fila de
+  encabezado repetida en cada página, e imágenes en su propio párrafo. Se llena como una sola
+  página (como con `isIgnorePagination`) y Word pagina el texto.
 - Exportación a PowerPoint (`.pptx`) como la de JasperReports: una diapositiva del tamaño de la
   página por cada página, cada texto un cuadro de texto con sus fuentes, colores, alineación,
   relleno y rotación, los rectángulos, elipses y líneas como formas, y las imágenes, gráficos y
   códigos de barras como imágenes. Los bordes distintos en cada lado se dibujan como líneas y
   los enlaces a una página o un ancla del reporte saltan a su diapositiva (el exportador de
-  Jasper deja ambos fuera). Aún no: las propiedades `net.sf.jasperreports.export.pptx.*`.
+  Jasper deja ambos fuera). Con `ferroreport.export.pptx.notes="true"` un texto va a las notas
+  del orador de su diapositiva; con `ferroreport.export.pptx.tables="true"` en el reporte, las
+  filas de textos con las mismas columnas son tablas nativas de PowerPoint; y
+  `ferroreport.export.pptx.theme.*` (colores `dk1` ... `accent6`, `font.major`, `font.minor`,
+  `name`, `background`) da el tema de la diapositiva maestra. Aún no: las propiedades
+  `net.sf.jasperreports.export.pptx.*` de JasperReports.
 - Exportación a OpenDocument (`.ods` y `.odt`, para LibreOffice), armada como la de los
   exportadores ODS y ODT de JasperReports: el `.ods` es la misma cuadrícula del XLSX (y con
   `--xlsx-numbers` los números van como números y las fechas como fechas, con un formato hecho
@@ -441,7 +471,9 @@ La [comparación con Node y las pruebas en Office](docs/office.md) cubren un doc
 10 páginas y un reporte de 1.000 filas en DOCX, PPTX, PDF y XLSX. En Word se mantienen
 los niveles de los títulos y las filas completas. En PowerPoint, el primer texto marcado
 como `h1` da título a cada diapositiva. Las tablas se representan con formas y cuadros
-de texto editables. Las listas HTML conservan las viñetas y la numeración en ambos formatos.
+de texto editables, o como tablas nativas si la plantilla lo pide. Las listas HTML conservan
+las viñetas y la numeración en ambos formatos. Las mediciones de la 1.10.0 (Linux) incluyen el
+Word que fluye y las tablas nativas de PowerPoint.
 
 Cuánto más rápido es depende de con qué se compare, así que aquí están las comparaciones que
 importan, todas de ferroreport 1.3.0 contra JasperReports 6.20.6 en Java 21 y en la misma

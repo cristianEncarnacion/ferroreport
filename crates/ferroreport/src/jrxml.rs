@@ -1449,6 +1449,7 @@ impl Parser {
 
         let band =
             |p: &mut Parser, name: &str| -> Result<Option<Band>> { Ok(p.section_bands(root.child(name))?.into_iter().next()) };
+        let mut office_warnings = Vec::new();
         let report = Report {
             name: root.attr("name").unwrap_or("report").to_string(),
             resource_bundle: root.attr("resourceBundle").filter(|b| !b.is_empty()).map(str::to_string),
@@ -1499,6 +1500,8 @@ impl Parser {
             uses_data_source: false,
             horizontal: attr(root, &["printOrder"]) == Some("Horizontal")
                 && attr(root, &["columnCount"]).and_then(number::<u32>).unwrap_or(1) > 1,
+            office: crate::office::OfficeSettings::from_properties(&self.report_properties, &mut office_warnings),
+            ignore_pagination: attr(root, &["isIgnorePagination", "ignorePagination"]).is_some_and(parse_bool),
             pdf: {
                 let property = |name: &str| {
                     root.children_named("property")
@@ -1575,6 +1578,7 @@ impl Parser {
         let mut datasets: Vec<Dataset> = self.datasets.drain().map(|(_, d)| d).collect();
         datasets.sort_by(|a, b| a.name.cmp(&b.name));
         report.datasets = datasets;
+        self.warnings.extend(office_warnings);
         self.warnings.dedup();
         report.warnings = self.warnings;
         Ok(report)
@@ -2414,6 +2418,7 @@ impl Parser {
             conditional: None,
             tag: None,
             link: Some(Box::new(Hyperlink { anchor_name: self.child_expr(p, &["partNameExpression"])?, ..Hyperlink::default() })),
+            hints: None,
             kind: ElementKind::Subreport(Box::new(SubreportElement {
                 expr: self.child_expr(component, &["subreportExpression", "expression"])?,
                 parameters,
@@ -3070,6 +3075,7 @@ impl Parser {
             print_when_group_changes: re.attr("printWhenGroupChanges").map(str::to_string),
             conditional,
             link: self.hyperlink(n)?,
+            hints: self.element_hints(re),
             kind: parts.kind,
         })
     }
@@ -3109,6 +3115,41 @@ impl Parser {
             })
             .collect();
         (StyleProps::from_style_properties(fixed.iter().map(|(n, v)| (*n, v.as_str())), v6), dynamic)
+    }
+
+    /// What an element asks of the Office exports (see [`crate::office`]): its fixed properties
+    /// and the expression of a formula. Values that cannot be read are reported and left out.
+    fn element_hints(&mut self, re: &Node) -> Option<std::sync::Arc<crate::office::ElementHints>> {
+        use crate::office::{ElementHints, ELEMENT_PROPERTIES, XLS_FORMULA};
+        let mut hints = ElementHints::default();
+        let mut any = false;
+        for p in re.children_named("property") {
+            let Some(name) = p.attr("name").filter(|n| ELEMENT_PROPERTIES.contains(n)) else { continue };
+            let value = p.attr("value").map(str::to_string).unwrap_or_else(|| p.text.clone());
+            if hints.fixed.set(name, &value) {
+                any = true;
+            } else {
+                self.warn(format!("property {name}=\"{value}\" is left out: ferroreport cannot read its value"));
+            }
+        }
+        for p in re.children_named("propertyExpression") {
+            let Some(name) = p.attr("name").filter(|n| ELEMENT_PROPERTIES.contains(n)) else { continue };
+            if name != XLS_FORMULA {
+                self.warn(format!(
+                    "property expression `{name}` is not evaluated: ferroreport reads this property only from a fixed <property>"
+                ));
+                continue;
+            }
+            match self.expr(&p.text) {
+                Ok(Some(e)) => {
+                    hints.formula = Some(e);
+                    any = true;
+                }
+                Ok(None) => {}
+                Err(e) => self.warn(format!("property expression `{name}` is left out: {e}")),
+            }
+        }
+        any.then(|| std::sync::Arc::new(hints))
     }
 
     /// Adds a warning once.

@@ -95,6 +95,24 @@ CI runs it on every pull request against the pull request's base commit and the 
 without failing: the report is in the job summary and the `compat` artifact. Every change it
 lists since the base should be one the pull request means, with its line in `CHANGELOG.md`.
 
+### Fonts for pdftoppm
+
+A PDF that names a font without embedding it (a PDF standard font such as `Symbol`, or a system
+font such as `ArialUnicode`) is drawn by pdftoppm in whatever font the machine has, and says so
+on its error output (`No display font for 'Symbol'`). `tools/compat.py` keeps those messages
+with the template and the side (old, new or base) whose PDF caused them, lists them under
+"Rasterizer diagnostics" in `target/compat/report.md`, and stores them in `results.json`. To
+draw such PDFs the same way on every machine, without proprietary fonts, point fontconfig at
+`tools/poppler-fonts.conf`, which maps those names to the DejaVu families in this repository:
+
+```powershell
+$env:FONTCONFIG_FILE = "$PWD\tools\poppler-fonts.conf"   # Windows (PowerShell), poppler built with fontconfig
+```
+
+```bash
+export FONTCONFIG_FILE="$PWD/tools/poppler-fonts.conf"    # Linux and macOS
+```
+
 ## Adding a fixture
 
 1. Create `fixtures/NN-short-name/` with `report.jrxml` and, if needed, `data.json` (an array of

@@ -21,7 +21,10 @@ use std::fmt::Write as _;
 const NATURE: Nature = Nature { span: true, texts_only: false };
 
 /// Pixels per point of the pictures drawn for charts and barcodes.
-const PICTURE_SCALE: f32 = 2.0;
+pub(crate) const PICTURE_SCALE: f32 = 2.0;
+
+/// The longest side of a Word page (`ST_TwipsMeasure` of `w:pgSz`: 22 inches).
+pub(crate) const MAX_PAGE_TWIPS: i32 = 31_680;
 
 fn io(e: std::io::Error) -> crate::Error {
     crate::Error::Io(e.to_string())
@@ -67,7 +70,8 @@ impl<W: std::io::Write> DocxStream<W> {
 
     /// Ends the document and writes the rest of the package.
     pub fn finish(mut self) -> crate::Result<W> {
-        let (w, h) = (twips(self.page_width), twips(self.page_height));
+        // Word's pages are at most 22 inches on a side (a report filled without pages is taller).
+        let (w, h) = (twips(self.page_width).min(MAX_PAGE_TWIPS), twips(self.page_height).min(MAX_PAGE_TWIPS));
         let orient = if self.landscape { "landscape" } else { "portrait" };
         let tail = format!(
             "  <w:sectPr>\n   <w:pgSz w:w=\"{w}\" w:h=\"{h}\" w:orient=\"{orient}\"/>\n   <w:pgMar w:top=\"0\" w:right=\"0\" w:bottom=\"0\" w:left=\"0\" w:header=\"0\" w:footer=\"0\" w:gutter=\"0\"/>\n   <w:docGrid w:linePitch=\"360\"/>\n  </w:sectPr>\n </w:body>\n</w:document>\n"
@@ -292,19 +296,19 @@ pub fn write_docx(doc: &crate::print::PrintDocument, fonts: &FontSet) -> crate::
     sink.finish()
 }
 
-fn twips(pt: f32) -> i32 {
+pub(crate) fn twips(pt: f32) -> i32 {
     (pt * 20.0).round() as i32
 }
 
-fn hex(c: Color) -> String {
+pub(crate) fn hex(c: Color) -> String {
     format!("{:02X}{:02X}{:02X}", c.r, c.g, c.b)
 }
 
-fn rel_id(name: &str) -> String {
+pub(crate) fn rel_id(name: &str) -> String {
     format!("rId_{}", name.replace('.', "_"))
 }
 
-fn border(out: &mut String, side: &str, pen: &Pen) {
+pub(crate) fn border(out: &mut String, side: &str, pen: &Pen) {
     if pen.width <= 0.0 {
         let _ = write!(out, "<w:{side} w:val=\"nil\"/>");
         return;
@@ -364,7 +368,7 @@ fn empty_paragraph(out: &mut String) {
 
 /// Run properties. `complex`: the text has characters Word sets as complex script (Arabic,
 /// Hebrew, Indic, Thai), which take their bold, italic and size from the `Cs` properties.
-fn run_props(
+pub(crate) fn run_props(
     out: &mut String,
     font: &crate::model::FontSpec,
     color: Color,
@@ -450,7 +454,7 @@ fn hyperlink_field(target: &crate::print::LinkTarget, tooltip: Option<&str>) -> 
 /// written in the order the schema wants them, and a negative first line indent as a hanging
 /// one (JasperReports writes `w:firstLine="-200"`, which Word reads the same). `rtl`: the
 /// paragraph is right to left (`w:bidi`, which goes between them).
-fn paragraph_props(out: &mut String, p: Option<&TextParagraph>, rtl: bool) {
+pub(crate) fn paragraph_props(out: &mut String, p: Option<&TextParagraph>, rtl: bool) {
     use crate::model::LineSpacing;
     let Some(p) = p else {
         if rtl {
@@ -558,7 +562,7 @@ fn text_paragraphs(out: &mut String, t: &CellInfo, para: Option<&TextParagraph>,
 }
 
 /// The size an image is shown at in its cell (points).
-fn fit(data: &ImageData, shape: &Shape, w: f32, h: f32) -> (f32, f32) {
+pub(crate) fn fit(data: &ImageData, shape: &Shape, w: f32, h: f32) -> (f32, f32) {
     let (iw, ih) = match &data.pixels {
         Pixels::Svg(svg) => (svg.tree.size().width(), svg.tree.size().height()),
         _ => (data.width as f32, data.height as f32),
@@ -573,7 +577,7 @@ fn fit(data: &ImageData, shape: &Shape, w: f32, h: f32) -> (f32, f32) {
     }
 }
 
-fn drawing(out: &mut String, name: &str, id: usize, w: f32, h: f32) {
+pub(crate) fn drawing(out: &mut String, name: &str, id: usize, w: f32, h: f32) {
     let (cx, cy) = (((w * 12700.0).round() as i64).max(1), ((h * 12700.0).round() as i64).max(1));
     let rid = rel_id(name);
     let _ = write!(
@@ -582,7 +586,7 @@ fn drawing(out: &mut String, name: &str, id: usize, w: f32, h: f32) {
     );
 }
 
-const DOCUMENT_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\n <w:body>\n";
+pub(crate) const DOCUMENT_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\n <w:body>\n";
 
 const STYLES: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\n <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"DejaVu Sans\" w:hAnsi=\"DejaVu Sans\" w:eastAsia=\"DejaVu Sans\" w:cs=\"DejaVu Sans\"/><w:sz w:val=\"20\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults>\n <w:style w:type=\"paragraph\" w:styleId=\"Base\" w:default=\"1\"><w:name w:val=\"Base\"/><w:qFormat/></w:style>\n <w:style w:type=\"paragraph\" w:styleId=\"EMPTY_CELL_STYLE\"><w:name w:val=\"EMPTY_CELL_STYLE\"/><w:basedOn w:val=\"Base\"/><w:rPr><w:sz w:val=\"2\"/></w:rPr></w:style>\n</w:styles>\n";
 

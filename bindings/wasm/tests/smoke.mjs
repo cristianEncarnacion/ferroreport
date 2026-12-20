@@ -79,6 +79,19 @@ assert.ok(ferroreport.render(template, data, {}, { ...limited, maxRows: 110 }).l
 assert.throws(() => ferroreport.render(template, data, {}, { ...limited, maxRows: 109 }), /reads more than 109 rows/);
 assert.throws(() => ferroreport.render(template, data, {}, { ...limited, maxPages: 1 }), /more than 1 pages/);
 
+// One call gives the document with its pages and rows; fonts come with the render.
+const lines = { "lines.jrxml": readFileSync(new URL("lines.jrxml", fx)) };
+const done = ferroreport.renderDocument(template, data, {}, { resources: lines, format: "docx", docxFlow: true });
+assert.ok(done.bytes instanceof Uint8Array && done.bytes.length > 0);
+assert.ok(done.pages >= 1, `${done.pages} pages`);
+assert.equal(done.rows, data.length);
+assert.ok(Buffer.from(done.bytes).includes(Buffer.from("word/numbering.xml")), "a flowing Word document");
+const font = readFileSync(new URL("../../../crates/ferroreport/assets/fonts/DejaVuSerif.ttf", import.meta.url));
+const withFont = ferroreport.renderDocument(template, data, {}, { resources: lines, fonts: [{ family: "Mi Serif", data: font }] });
+assert.equal(withFont.pages, ferroreport.renderDocument(template, data, {}, { resources: lines }).pages);
+assert.throws(() => ferroreport.render(template, data, {}, { resources: lines, fonts: [{ family: "Rota" }] }), /needs data/);
+assert.throws(() => ferroreport.render(template, data, {}, { resources: lines, fonts: [{ family: "Rota", data: new Uint8Array([1, 2, 3]) }] }), /Rota/);
+
 assert.throws(() => ferroreport.render("<jasperReport", [], {}, {}));
 assert.throws(() => ferroreport.render(template, data, {}, { format: "docx" }));
 console.log(`ok: ${pdf.length} bytes, engine ${ferroreport.version()}`);

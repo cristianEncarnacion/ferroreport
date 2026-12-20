@@ -484,6 +484,8 @@ struct DeferredText {
     auto: Option<Box<Auto>>,
     /// What the text is in a tagged PDF (a heading).
     tag: Option<Tag>,
+    /// What the text asks of the Office exports.
+    hints: Option<Arc<crate::office::ElementHints>>,
     /// A text field with style property expressions evaluated with its value: the element (see
     /// [`later_style`]), whose background and borders are drawn then too, and which of the three
     /// this item draws.
@@ -584,6 +586,7 @@ fn placeholder(el: &Element) -> Element {
         conditional: None,
         tag: None,
         link: None,
+        hints: None,
         kind: ElementKind::Unsupported(PLACEHOLDER.to_string()),
     }
 }
@@ -604,7 +607,7 @@ fn move_to_top(elements: &mut [Element]) -> f32 {
     first
 }
 
-fn translate(item: &mut PrintItem, dx: f32, dy: f32) {
+pub(crate) fn translate(item: &mut PrintItem, dx: f32, dy: f32) {
     match item {
         PrintItem::Cell(info, inner) => {
             let info = Arc::make_mut(info);
@@ -885,6 +888,27 @@ fn tagged(mut item: PrintItem, tag: Option<Tag>) -> PrintItem {
     item
 }
 
+/// A text item with what its element asks of the Office exports, its formula evaluated now.
+fn hinted(
+    mut item: PrintItem,
+    hints: Option<&crate::office::ElementHints>,
+    scope: &dyn Scope,
+    env: &EvalEnv,
+) -> Result<PrintItem> {
+    let Some(hints) = hints else { return Ok(item) };
+    let mut cell = hints.fixed.clone();
+    if let Some(e) = &hints.formula {
+        cell.formula = match eval(e, scope, env)? {
+            Value::Null => None,
+            v => crate::office::formula(&v.to_java_string()),
+        };
+    }
+    if let PrintItem::Cell(info, _) = &mut item {
+        Arc::make_mut(info).hints = Some(Arc::new(cell));
+    }
+    Ok(item)
+}
+
 /// Wraps the item drawing a text element with what non-PDF exporters need. `printed` is the
 /// text the cell keeps when [`text_item_with_cell`] already has it.
 #[allow(clippy::too_many_arguments)]
@@ -923,6 +947,7 @@ fn cell_item(
         rotation: te.style.rotation,
         boxed: te.boxed,
         field: te.field.as_deref().map(|f| Arc::new(f.clone())),
+        hints: None,
     };
     let mut drawn = drawn;
     // The paragraph properties the DOCX and ODT exporters write, kept with the lines.
@@ -2612,6 +2637,7 @@ fn layout_elements(le: &mut LayoutEnv, original: &[Element], design_h: f32, avai
                     group: None,
                     auto: None,
                     tag: el.tag,
+                    hints: el.hints.clone(),
                     styled: Some(Box::new(((**el).clone(), part))),
                 };
                 let (time, group) = match &te.content {
@@ -2637,7 +2663,9 @@ fn layout_elements(le: &mut LayoutEnv, original: &[Element], design_h: f32, avai
                         } else {
                             let (item, printed) = text_item_with_cell(le.fonts, te, el.forecolor, x, y, w, h, &text);
                             let value = TextValue { text, number: m.number, pattern: m.pattern.take() };
-                            tagged(cell_item(le.fonts, te, el.forecolor, back, x, y, w, h, &value, item, printed), el.tag)
+                            let item =
+                                tagged(cell_item(le.fonts, te, el.forecolor, back, x, y, w, h, &value, item, printed), el.tag);
+                            hinted(item, el.hints.as_deref(), le.scope, le.env)?
                         };
                         out.items.push(Laid { item, deferred: None });
                     }
@@ -2667,6 +2695,7 @@ fn layout_elements(le: &mut LayoutEnv, original: &[Element], design_h: f32, avai
                                 group: group.clone(),
                                 auto: None,
                                 tag: el.tag,
+                                hints: el.hints.clone(),
                                 styled: later.then(|| Box::new(((**el).clone(), StyledPart::Text))),
                             }),
                         });
@@ -2883,6 +2912,7 @@ fn layout_elements(le: &mut LayoutEnv, original: &[Element], design_h: f32, avai
                                 group: None,
                                 auto: None,
                                 tag: None,
+                                hints: None,
                                 styled: None,
                             };
                             out.items.push(Laid { item: PrintItem::Group(Vec::new()), deferred: Some(later) });
@@ -2928,6 +2958,7 @@ fn layout_elements(le: &mut LayoutEnv, original: &[Element], design_h: f32, avai
                             group: ch.evaluation_group.clone(),
                             auto: None,
                             tag: None,
+                            hints: None,
                             styled: None,
                         }),
                     });
@@ -5729,6 +5760,7 @@ impl<'a> Filler<'a> {
             page_height: self.report.page_height,
             landscape: self.report.landscape,
             pdf: self.report.pdf.clone(),
+            office: self.report.office.clone(),
             pages: self.pages,
         }
     }
@@ -6418,10 +6450,11 @@ impl<'a> Filler<'a> {
                             } else {
                                 let (item, printed) =
                                     text_item_with_cell(self.fonts, te, el.forecolor, d.x, d.y, d.w, d.h, &value.text);
-                                tagged(
+                                let item = tagged(
                                     cell_item(self.fonts, te, el.forecolor, back, d.x, d.y, d.w, d.h, &value, item, printed),
                                     d.tag,
-                                )
+                                );
+                                hinted(item, d.hints.as_deref(), &ctx, &self.env)?
                             }
                         }
                         StyledPart::Borders => {
@@ -6438,7 +6471,11 @@ impl<'a> Filler<'a> {
                         text_item(self.fonts, te, d.forecolor, d.x, d.y, d.w, d.h, &value.text, true).0
                     } else {
                         let (item, printed) = text_item_with_cell(self.fonts, te, d.forecolor, d.x, d.y, d.w, d.h, &value.text);
-                        tagged(cell_item(self.fonts, te, d.forecolor, d.back, d.x, d.y, d.w, d.h, &value, item, printed), d.tag)
+                        let item = tagged(
+                            cell_item(self.fonts, te, d.forecolor, d.back, d.x, d.y, d.w, d.h, &value, item, printed),
+                            d.tag,
+                        );
+                        hinted(item, d.hints.as_deref(), &ctx, &self.env)?
                     }
                 }
                 Deferred::Content(c) => {

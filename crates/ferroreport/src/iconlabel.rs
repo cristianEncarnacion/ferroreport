@@ -137,6 +137,7 @@ pub(crate) fn marker(settings: Settings) -> Element {
         conditional: None,
         tag: None,
         link: None,
+        hints: None,
         kind: ElementKind::Frame { children: Vec::new(), boxed: BoxStyle::plain(Color::BLACK) },
     }
 }

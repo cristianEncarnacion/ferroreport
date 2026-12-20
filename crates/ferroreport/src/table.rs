@@ -255,6 +255,8 @@ pub fn report(table: &TableElement, columns: &[FillColumn], width: f32) -> Repor
         uses_data_source: true,
         horizontal: false,
         pdf: Default::default(),
+        office: Default::default(),
+        ignore_pagination: false,
         warnings: Vec::new(),
     }
 }
@@ -312,6 +314,8 @@ pub fn list_report(list: &ListElement, width: f32) -> Report {
         uses_data_source: true,
         horizontal: columns > 1,
         pdf: Default::default(),
+        office: Default::default(),
+        ignore_pagination: false,
         warnings: Vec::new(),
     }
 }
@@ -341,6 +345,7 @@ pub fn chart_report(chart: crate::chart::ChartElement, run: &DatasetRun, width: 
         conditional: None,
         tag: None,
         link: None,
+        hints: None,
         kind: ElementKind::Chart(Box::new(chart)),
     };
     Report {
@@ -379,6 +384,8 @@ pub fn chart_report(chart: crate::chart::ChartElement, run: &DatasetRun, width: 
         uses_data_source: true,
         horizontal: false,
         pdf: Default::default(),
+        office: Default::default(),
+        ignore_pagination: false,
         warnings: Vec::new(),
     }
 }
@@ -441,6 +448,7 @@ pub(crate) fn wrap(kind: ElementKind, b: ComponentBox, height: f32) -> ElementKi
         conditional: None,
         tag: None,
         link: None,
+        hints: None,
         kind,
     };
     ElementKind::Frame { children: vec![carrier], boxed: b.boxed }
@@ -479,6 +487,7 @@ pub(crate) fn with_kind(el: &Element, kind: ElementKind) -> Element {
         conditional: el.conditional.clone(),
         tag: el.tag,
         link: el.link.clone(),
+        hints: el.hints.clone(),
         kind,
     }
 }

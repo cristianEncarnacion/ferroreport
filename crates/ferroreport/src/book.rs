@@ -373,6 +373,7 @@ pub(super) fn fill(
         page_height: report.page_height,
         landscape: report.landscape,
         pdf: report.pdf.clone(),
+        office: report.office.clone(),
         pages,
     })
 }

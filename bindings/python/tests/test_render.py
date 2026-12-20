@@ -184,3 +184,21 @@ def test_encrypted_pdf():
     assert b"(invoice)" not in pdf
     with pytest.raises(ferroreport.FerroreportError):
         ferroreport.render(fx / "report.jrxml", data, params, permissions="fly")
+
+
+def test_render_document_pages_fonts_and_flowing_word():
+    fx = FIXTURES / "01-employee-list"
+    import json
+    import zipfile
+    import io
+
+    data = json.loads((fx / "data.json").read_text())
+    done = ferroreport.render_document(fx / "report.jrxml", data, format="docx", docx_flow=True)
+    assert done["pages"] >= 1 and done["rows"] == len(data)
+    with zipfile.ZipFile(io.BytesIO(done["bytes"])) as z:
+        assert "word/numbering.xml" in z.namelist()
+        assert b"EMPTY_CELL_STYLE" not in z.read("word/document.xml")
+    font = ROOT / "crates" / "ferroreport" / "assets" / "fonts" / "DejaVuSans.ttf"
+    if font.exists():
+        pdf = ferroreport.render(fx / "report.jrxml", data, fonts=[{"family": "Mi Fuente", "data": font}])
+        assert pdf.startswith(b"%PDF")

@@ -18,7 +18,7 @@ fn err(e: impl std::fmt::Display) -> PyErr {
 #[pyo3(signature = (template, data_json, params_json, locale, resource_dirs, resources, now=None, format=None,
                     max_pages=None, timeout=None, csv_safe=false, xlsx_numbers=false, data_path=None, output_path=None,
                     tagged=false, pdfa=None, attachments=Vec::new(), password=None, owner_password=None,
-                    permissions=None, max_rows=None))]
+                    permissions=None, max_rows=None, docx_flow=false, fonts=Vec::new()))]
 #[allow(clippy::too_many_arguments)]
 fn render(
     py: Python<'_>,
@@ -43,6 +43,8 @@ fn render(
     owner_password: Option<String>,
     permissions: Option<String>,
     max_rows: Option<usize>,
+    docx_flow: bool,
+    fonts: Vec<(String, bool, bool, Vec<u8>)>,
 ) -> PyResult<(Py<PyBytes>, usize, usize)> {
     let pdfa = match pdfa {
         Some(p) => {
@@ -75,6 +77,7 @@ fn render(
                 .max_rows(max_rows)
                 .xlsx_options(ferroreport::xlsx::XlsxOptions { detect_cell_type: xlsx_numbers })
                 .tagged(tagged)
+                .docx_flow(docx_flow)
                 .pdfa(pdfa)
                 .encrypt(encryption)
                 .csv_options(ferroreport::csv::CsvOptions { guard_formulas: csv_safe, ..Default::default() });
@@ -96,6 +99,9 @@ fn render(
             }
             for (name, data) in resources {
                 r.add_resource(&name, data);
+            }
+            for (family, bold, italic, data) in fonts {
+                r.register_font(&family, bold, italic, data).map_err(|e| format!("fonts ({family}): {e}"))?;
             }
             let report = r.parse(&template).map_err(|e| e.to_string())?;
             let params = ferroreport::params_from_json(&report, &params).map_err(|e| e.to_string())?;

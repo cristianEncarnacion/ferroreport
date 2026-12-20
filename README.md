@@ -21,7 +21,7 @@ JRXML and accessible by default. Against JasperReports itself it is about **200�
 [Docker](https://github.com/cristianEncarnacion/ferroreport/pkgs/container/ferroreport) ·
 [Leer en español](README.es.md)
 
-> Status: **stable since 1.0; the latest release is 1.9.0** ([what each release brought](CHANGELOG.md)).
+> Status: **stable since 1.0; the latest release is 1.10.0** ([what each release brought](CHANGELOG.md)).
 > All 48 comparable test templates render pixel for pixel like JasperReports 6.20, including band splitting, images (SVG too), subreports, tables, lists,
 > crosstabs, QR, PDF417, Barbecue and other barcodes, links, styled text and multi-column
 > layouts; charts are drawn as JasperReports 7 draws them (21 of its 24 chart samples come out
@@ -88,10 +88,14 @@ JRXML and accessible by default. Against JasperReports itself it is about **200�
 **JavaScript / TypeScript** (Node.js, Deno, Bun, browsers): `npm install ferroreport`
 
 ```js
-import { render, convert } from "ferroreport";
+import { render, renderDocument, convert } from "ferroreport";
 const pdf = render(jrxmlSource, rows, { CUSTOMER: "Distribuidora Caribe" }, { locale: "es_DO" });
 const xlsx = render(jrxmlSource, rows, params, { format: "xlsx" }); // or "docx", "pptx", "ods", "odt", "csv"
 const ferro = convert(jrxmlSource, "ferro"); // the template in ferroreport's own format
+// The file and its page count in one call, with fonts of your own and Word that flows as text:
+const { bytes, pages } = renderDocument(jrxmlSource, rows, params, {
+  format: "docx", docxFlow: true, fonts: [{ family: "Inter", data: interTtf }, { family: "Inter", data: interBoldTtf, bold: true }],
+});
 ```
 
 **Python**: `pip install ferroreport`
@@ -102,6 +106,8 @@ pdf = ferroreport.render("invoice.jrxml", rows, {"CUSTOMER": "Distribuidora Cari
 ferroreport.render_to_file("invoice.jrxml", "invoice.xlsx", rows)  # format from the extension
 # A file of rows larger than memory, written page by page:
 ferroreport.render_to_file("sales.jrxml", "sales.pdf", data_file="sales.jsonl")
+# The file and its page count in one call:
+done = ferroreport.render_document("sales.jrxml", rows, format="pptx")  # {"bytes", "pages", "rows"}
 ```
 
 **Java** (Quarkus, Spring, plain Java 11+; [binding details](bindings/java/README.md), [runnable Spring Boot invoice example](examples/integrations/spring-boot), [runnable Quarkus invoice example](examples/integrations/quarkus)):
@@ -189,6 +195,7 @@ let pdf = ferroreport::Renderer::new()
     .render_json(&template, &rows, &serde_json::json!({ "CUSTOMER": "Distribuidora Caribe" }))?;
 std::fs::write("invoice.pdf", pdf)?;
 // Excel, Word, PowerPoint, ODS, ODT or CSV: render_json_as(&template, &rows, &params, ferroreport::Format::Xlsx)
+// The file with its pages and rows: render_document_json(&template, &rows, &params, ferroreport::Format::Pptx)?.pages
 ```
 
 For large reports, give it the rows as they come and somewhere to write, and nothing is held
@@ -337,7 +344,25 @@ spreadsheet made from a template looks the way it did with Jasper:
   over their cells with the same scale mode and alignment. Charts and barcodes are drawn as
   pictures (at twice Jasper's resolution, so they stay sharp).
 - Values are written as the formatted text, like Jasper. Pass `--xlsx-numbers` (or
-  `XlsxOptions { detect_cell_type: true }`) to write numbers as numbers with their format.
+  `XlsxOptions { detect_cell_type: true }`, or the template's
+  `net.sf.jasperreports.export.xls.detect.cell.type`) to write numbers as numbers with their
+  format: the text field's pattern as an Excel number format, quoted text and the currency of
+  the report's locale included (`¤#,##0.00` in `es_DO` is `"RD$"#,##0.00`), or the element's
+  `net.sf.jasperreports.export.xls.pattern`.
+- JasperReports' Excel properties: `net.sf.jasperreports.export.xls.formula` on a text (a fixed
+  `<property>` or a `<propertyExpression>`, such as `"SUM(C5:C" + ($V{REPORT_COUNT} + 4) + ")"`)
+  makes its cell a formula, which Excel works out when it opens the file;
+  `net.sf.jasperreports.export.xls.auto.filter` (`Start`, `End`) puts the autofilter from those
+  headings down to the last row; `net.sf.jasperreports.export.xls.freeze.row.edge` (`Top`,
+  `Bottom`) and `...freeze.column.edge` (`Left`, `Right`) on an element of the first page, or
+  `...freeze.row` and `...freeze.column` on the report, freeze the rows and columns before
+  them; `net.sf.jasperreports.export.xls.auto.fit.column` (on the report or on texts) makes a
+  column as wide as its widest text.
+- `isIgnorePagination="true"` (or the `IS_IGNORE_PAGINATION` parameter, which wins) fills the
+  report as one page as tall as its content, as JasperReports does: one block of rows with its
+  headings once, for every format.
+- Styles are valid SpreadsheetML (colors with their alpha, font properties in the schema's
+  order), which the Open XML SDK's validator accepts (#298).
 - CSV has one row for every line where a text starts, and one field for every column where a
   text starts on that page.
 
@@ -350,8 +375,16 @@ element is a shape where it is on the page.
 The first text tagged `h1` on each slide is its PowerPoint title. HTML lists retain their
 bullets and numbers as text. As in JasperReports, 1½ and double spacing export as 150% and
 200%. The other line spacing modes use 100%. Tables keep their page layout as editable
-text boxes and shapes. In Word, headings keep their outline levels and each page uses
-a separate table with non-splitting rows.
+text boxes and shapes, unless the template asks for native tables (below).
+
+- `ferroreport.export.pptx.notes="true"` on a text puts it in the speaker notes of its slide
+  instead of on the slide.
+- `ferroreport.export.pptx.tables="true"` on the report writes runs of two or more rows of
+  texts with the same columns (a table, a crosstab, a column header over its detail rows) as a
+  native PowerPoint table, with each cell's fonts, colors, padding, borders and background.
+- `ferroreport.export.pptx.theme.*` on the report sets the theme of the slide master: the
+  colors `dk1`, `lt1`, `dk2`, `lt2`, `accent1` to `accent6`, `hlink` and `folHlink`
+  (`#RRGGBB`), `font.major` (titles) and `font.minor` (body text), `name` and `background`.
 
 - Texts are text boxes with their fonts, sizes, bold, italic, underline, strike-through,
   colors, highlight, superscript and subscript, alignment, padding, background, line spacing
@@ -364,9 +397,32 @@ a separate table with non-splitting rows.
   the PDF; charts and barcodes are drawn as pictures (at twice Jasper's resolution).
 - Links to web pages and other files work, and links to a page or an anchor of the report jump
   to its slide (Jasper's exporter leaves those out). Slides are written as the pages are filled.
-- Not yet: exporter properties (`net.sf.jasperreports.export.pptx.*`, such as a page used as
-  the slide master), and fonts embedded in the file. Text is wrapped by PowerPoint or
-  LibreOffice with their own font metrics, so a line that just fits in the PDF can wrap there.
+- Not yet: JasperReports' exporter properties (`net.sf.jasperreports.export.pptx.*`, such as a
+  page used as the slide master), and fonts embedded in the file. Text is wrapped by PowerPoint
+  or LibreOffice with their own font metrics, so a line that just fits in the PDF can wrap there.
+
+### Word (DOCX)
+
+By default a `.docx` is laid out like JasperReports' DOCX exporter: a table per page, the cells
+each element covers, headings with their outline levels and rows that do not split. For a
+document that reads like one written in Word, ask for a flowing document: `--docx-flow`,
+`Renderer::docx_flow(true)`, `docxFlow: true` (npm), `docx_flow=True` (Python), `"docxFlow":
+true` (HTTP), or the template's `ferroreport.export.docx.flow="true"`.
+
+- Each page is read top to bottom. A text alone on its line is a paragraph; texts tagged `h1`
+  to `h6` (`net.sf.jasperreports.export.accessibility.tag`) take Word's *Heading 1* to
+  *Heading 6* styles, so the navigation pane and a table of contents find them
+  (`ferroreport.export.docx.toc="true"` puts one at the start, which Word fills in when it
+  opens the file).
+- Lines that start with a bullet or a number (HTML lists), and texts with
+  `ferroreport.export.docx.list` (`bullet` or `number`), are Word lists.
+- Two or more rows of texts with the same columns are a Word table, its heading row (texts
+  tagged `th`, or a bold row) repeated on each page. Other texts side by side are one
+  paragraph with tab stops. Images, charts and barcodes are pictures in their own paragraph.
+- A flowing document is filled as one page, as with `isIgnorePagination`, so the page header
+  and footer appear once and Word paginates the text (pass `IS_IGNORE_PAGINATION: false` to
+  keep the report's pages; a table that goes on over the next page then goes on in the same
+  Word table).
 
 ### OpenDocument (ODS and ODT)
 
@@ -766,7 +822,8 @@ supported.
 ## Performance
 
 See [Office benchmarks and validation](docs/office.md) for a ten-page document and a
-1,000-row report, compared with docx, PptxGenJS, PDFKit and ExcelJS on Windows.
+1,000-row report, compared with docx, PptxGenJS, PDFKit and ExcelJS on Windows (1.9.0) and
+Linux (1.10.0, with the flowing Word document and native PowerPoint tables).
 
 How much faster depends on what you compare, so here are the comparisons that matter, each of
 ferroreport 1.3.0 against JasperReports 6.20.6 on Java 21, on the same 2-CPU Linux machine. One

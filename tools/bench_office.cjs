@@ -8,6 +8,9 @@ const { performance } = require("node:perf_hooks");
 
 const OUT = path.resolve("target/office");
 const FORMATS = { docx: "docx", pptx: "pptxgenjs", pdf: "pdfkit", xlsx: "exceljs" };
+// Variants of a format: the Rust options and the Node writer they are measured against. A
+// flowing Word document (1.10.0) is compared with the same docx writer, which writes one too.
+const VARIANTS = { "docx-flow": { format: "docx", args: ["--docx-flow"] } };
 const CASES = { document: 10, report: 1000 };
 const WIDTH = 612, HEIGHT = 792, MARGIN = 36, LINE = 24, PER_PAGE = 25;
 const POINTS = 72, TWIPS = 20, SIZE = 11, TITLE = 16, FONT = "Arial";
@@ -21,7 +24,11 @@ const BODY = "¿Qué cambió? Aumentó la producción de café y piña.";
 const isReport = name => name === "report";
 const input = name => path.join(OUT, name + ".json");
 const template = name => path.join(OUT, name + ".jrxml");
-const output = (name, engine, fmt) => path.join(OUT, name + "-" + engine + "." + fmt);
+const output = (name, engine, fmt) => {
+    const variant = VARIANTS[fmt];
+    return variant ? path.join(OUT, name + "-" + engine + "-" + fmt.split("-")[1] + "." + variant.format)
+        : path.join(OUT, name + "-" + engine + "." + fmt);
+};
 const sum = values => values.reduce((a, b) => a + b, 0);
 const columnX = i => sum(WIDTHS.slice(0, i));
 
@@ -178,10 +185,11 @@ function measure(bin, rounds) {
     console.log("case format rust_ms node_ms rust_bytes node_bytes");
     for (const name of Object.keys(CASES)) {
         prepare(name);
-        for (const fmt of Object.keys(FORMATS)) {
+        for (const fmt of [...Object.keys(FORMATS), ...Object.keys(VARIANTS)]) {
             const rust = output(name, "rust", fmt), node = output(name, "node", fmt);
-            const cmds = [[bin, "render", template(name), "-d", input(name), "--format", fmt, "-o", rust],
-                [process.execPath, __filename, "--node", name, fmt, node]];
+            const { format = fmt, args = [] } = VARIANTS[fmt] || {};
+            const cmds = [[bin, "render", template(name), "-d", input(name), "--format", format, ...args, "-o", rust],
+                [process.execPath, __filename, "--node", name, format, node]];
             const times = [[], []];
             for (let i = 0; i <= rounds; i++) {
                 for (const j of i % 2 ? [1, 0] : [0, 1]) {

@@ -40,6 +40,8 @@ RENDER OPTIONS:
                                 dates (default: as formatted text, like JasperReports)
         --csv-safe              In CSV, put an apostrophe before values a spreadsheet would
                                 run as a formula (use it when the data comes from other people)
+        --docx-flow             In DOCX, write a document that flows as text (paragraphs, Word
+                                headings, lists and tables) instead of a table per page
         --pdfa <2b|2u|2a|3b|3u|3a>
                                 Write PDF/A, for archiving (every font embedded, sRGB, the
                                 conformance in the metadata; level a is also tagged)
@@ -1155,6 +1157,7 @@ fn render(args: &[String]) -> CliResult {
     let mut resources = Vec::new();
     let mut format = None;
     let mut xlsx_numbers = false;
+    let mut docx_flow = false;
     let mut csv_safe = false;
     let mut tagged = false;
     let mut pdfa = None;
@@ -1178,6 +1181,7 @@ fn render(args: &[String]) -> CliResult {
             "--db" => db = Some(value(a)?),
             "-f" | "--format" => format = Some(value(a)?.to_ascii_lowercase()),
             "--xlsx-numbers" => xlsx_numbers = true,
+            "--docx-flow" => docx_flow = true,
             "--csv-safe" => csv_safe = true,
             "--tagged" => tagged = true,
             "--pdfa" => {
@@ -1239,6 +1243,7 @@ fn render(args: &[String]) -> CliResult {
         .max_rows(max_rows)
         .xlsx_options(ferroreport::xlsx::XlsxOptions { detect_cell_type: xlsx_numbers })
         .tagged(tagged)
+        .docx_flow(docx_flow)
         .pdfa(pdfa)
         .csv_options(ferroreport::csv::CsvOptions { guard_formulas: csv_safe, ..Default::default() });
     if user_password.is_some() || owner_password.is_some() || permissions.is_some() {

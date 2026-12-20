@@ -364,6 +364,7 @@ ferroreport serve [options]</pre>
         <tr><td><code>-o, --output &lt;file&gt;</code></td><td>El archivo de salida (por defecto: el nombre de la plantilla con <code>.pdf</code>). La extensión elige el formato: <code>.pdf</code>, <code>.xlsx</code>, <code>.docx</code>, <code>.pptx</code>, <code>.ods</code>, <code>.odt</code>, <code>.csv</code> o <code>.html</code>. <code>-</code> escribe en la salida estándar</td></tr>
         <tr><td class="long"><code>-f, --format &lt;pdf|xlsx|docx|pptx|ods|odt|csv|html&gt;</code></td><td>El formato de salida, cuando el nombre del archivo no lo dice (por ejemplo con <code>-o -</code>)</td></tr>
         <tr><td><code>--xlsx-numbers</code></td><td>En Excel y ODS, escribe los números como números con su patrón de formato en vez de como el texto formateado. Ver <a href="#excel">Excel y CSV</a></td></tr>
+        <tr><td><code>--docx-flow</code></td><td>En Word, escribe un documento que fluye como texto (párrafos, títulos de Word, listas y tablas) en vez de una tabla por página. Ver <a href="https://github.com/cristianEncarnacion/ferroreport/blob/main/docs/office.md">exportaciones de Office</a></td></tr>
         <tr><td><code>--csv-safe</code></td><td>En CSV, pone un apóstrofo antes de los valores que una hoja de cálculo ejecutaría como fórmula. Úsalo cuando los datos vienen de otras personas</td></tr>
         <tr><td><code>--tagged</code></td><td>En PDF, dice qué es el contenido, para los lectores de pantalla. Ver <a href="#tagged">PDF accesibles</a></td></tr>
         <tr><td><code>--pdfa &lt;2b|2u|2a|3b|3u|3a&gt;</code></td><td>Escribe PDF/A. Ver <a href="#pdf">PDF/A, adjuntos, cifrado</a></td></tr>
@@ -482,7 +483,7 @@ compared with JasperReports: 46 the same pages and text, 0 differ, 2 JasperRepor
         <tr><td><code>POST /render/&lt;name&gt;</code></td><td>Genera <code>&lt;name&gt;.jrxml</code> de la carpeta de plantillas (se permiten subcarpetas: <code>/render/sales/invoice</code>)</td><td><code>application/pdf</code>, o el archivo de Excel o CSV con <code>format</code></td></tr>
         <tr><td><code>POST /render</code></td><td>Genera la plantilla enviada en la petición</td><td><code>application/pdf</code>, o el archivo de Excel o CSV con <code>format</code></td></tr>
         <tr><td><code>POST /inspect</code></td><td>Informa los parámetros, campos y funciones no soportadas de una plantilla</td><td>JSON</td></tr>
-        <tr><td><code>GET /health</code></td><td>Para balanceadores de carga. Responde sin el token</td><td><code>{"status": "ok", "version": "1.9.0"}</code></td></tr>
+        <tr><td><code>GET /health</code></td><td>Para balanceadores de carga. Responde sin el token</td><td><code>{"status": "ok", "version": "1.10.0"}</code></td></tr>
         <tr><td><code>GET /metrics</code></td><td>Contadores para Prometheus: generaciones, errores, generaciones detenidas por un límite, generaciones detenidas porque el cliente se fue, documentos enviados mientras se generaban, tiempo usado, páginas, filas, bytes enviados, aciertos y fallos de la caché de plantillas, generaciones en curso, disco en uso para documentos; el tiempo de generación por formato como histograma (<code>ferroreport_render_duration_seconds</code>, con la etiqueta <code>format</code> y buckets de 5 ms a 60 s, para percentiles y alertas) y la versión (<code>ferroreport_build_info</code>)</td><td>Texto de Prometheus</td></tr>
       </table>
       <p>El cuerpo de la petición es JSON:</p>
@@ -497,6 +498,7 @@ compared with JasperReports: 46 the same pages and text, 0 differ, 2 JasperRepor
         <tr><td><code>pdfa</code></td><td><code>"2b"</code>, <code>"2u"</code>, <code>"2a"</code>, <code>"3b"</code>, <code>"3u"</code> o <code>"3a"</code> para PDF/A. Ver <a href="#pdf">PDF/A, adjuntos, cifrado</a></td></tr>
         <tr><td><code>password</code>, <code>ownerPassword</code>, <code>permissions</code></td><td>Cifran el PDF: la contraseña que lo abre, la que levanta los permisos, y lo que se permite sin ella (una lista o un texto con comas)</td></tr>
         <tr><td><code>csvSafe</code>, <code>xlsxNumbers</code></td><td><code>true</code> para proteger el CSV de fórmulas de hoja de cálculo en los datos, o para escribir los números como números en Excel y ODS. Ver <a href="#excel">Excel y CSV</a></td></tr>
+        <tr><td><code>docxFlow</code></td><td><code>true</code> para un Word que fluye como texto en vez de una tabla por página. La cabecera <code>X-Report-Pages</code> de la respuesta trae el número de páginas</td></tr>
         <tr><td><code>resources</code></td><td>Imágenes y plantillas de subreportes en base64, por la ruta que usa la plantilla: <code>{"logo.png": "iVBOR..."}</code>. No con una plantilla que usa <code>--db</code></td></tr>
         <tr><td><code>template</code></td><td>Solo en <code>POST /render</code> y <code>/inspect</code>: el texto fuente del JRXML</td></tr>
         <tr><td><code>templateName</code></td><td>Solo en <code>POST /render</code>: una plantilla de la carpeta de plantillas, en vez de <code>template</code></td></tr>
@@ -628,9 +630,12 @@ writeFileSync("invoice.xlsx", render(template, rows, params, { format: "xlsx" })
         <code>"pdf"</code> (por defecto), <code>"xlsx"</code>, <code>"docx"</code>, <code>"pptx"</code>, <code>"ods"</code>, <code>"odt"</code>, <code>"html"</code> o <code>"csv"</code> (bytes UTF-8). También <code>maxPages</code> (detiene un
         reporte que pasa de esa cantidad de páginas), <code>maxRows</code> (detiene uno que lee más de esa cantidad de filas),
         <code>csvSafe</code> (protege el CSV de fórmulas de hoja de cálculo en los datos) y
-        <code>xlsxNumbers</code> (números como números en Excel y ODS). Para PDF: <code>tagged</code>, <code>pdfa</code> (<code>"3b"</code>...),
+        <code>xlsxNumbers</code> (números como números en Excel y ODS), <code>docxFlow</code> (un Word que fluye como texto) y
+        <code>fonts</code> (<code>[{ family, data, bold, italic }]</code>: fuentes TrueType u OpenType para ese render). Para PDF: <code>tagged</code>, <code>pdfa</code> (<code>"3b"</code>...),
         <code>attachments</code> (<code>[{ name, data, mime }]</code>), y <code>password</code>, <code>ownerPassword</code> y
-        <code>permissions</code> para cifrarlo (ver <a href="#pdf">PDF/A, adjuntos, cifrado</a>).</p>
+        <code>permissions</code> para cifrarlo (ver <a href="#pdf">PDF/A, adjuntos, cifrado</a>).
+        <code>renderDocument(template, data, params, options)</code> recibe lo mismo y devuelve
+        <code>{ bytes, pages, rows }</code>: el archivo, sus páginas (diapositivas en PowerPoint) y las filas leídas.</p>
       <p>En un navegador, o con un bundler que elige la versión web, carga el motor una vez antes de la primera generación:</p>
 <pre data-lang="js">import init, { render } from "ferroreport";
 await init();
@@ -665,7 +670,8 @@ stats = ferroreport.render_to_file("sales.jrxml", "sales.pdf", data_file="sales.
 print(stats)                               # {"pages": 23810, "rows": 1000000}</pre>
       <table>
         <tr><th>Función</th><th>Qué hace</th></tr>
-        <tr><td class="long"><code>render(template, data=None, params=None, *, locale, resources, resource_dirs, now, format, max_pages, max_rows, timeout, csv_safe, xlsx_numbers, tagged, pdfa, attachments, password, owner_password, permissions)</code></td><td>Devuelve el archivo como <code>bytes</code>: PDF por defecto, Excel con <code>format="xlsx"</code>, Word con <code>format="docx"</code>, PowerPoint con <code>format="pptx"</code>, OpenDocument con <code>format="ods"</code> o <code>format="odt"</code>, CSV con <code>format="csv"</code>, HTML con <code>format="html"</code>. <code>max_pages</code>, <code>max_rows</code> y <code>timeout</code> (segundos) detienen un reporte que crece más de lo esperado; <code>pdfa</code>, <code>attachments</code>, las contraseñas y <code>permissions</code> se describen en <a href="#pdf">PDF/A, adjuntos, cifrado</a></td></tr>
+        <tr><td class="long"><code>render(template, data=None, params=None, *, locale, resources, resource_dirs, now, format, max_pages, max_rows, timeout, csv_safe, xlsx_numbers, tagged, pdfa, attachments, password, owner_password, permissions, docx_flow, fonts)</code></td><td>Devuelve el archivo como <code>bytes</code>: PDF por defecto, Excel con <code>format="xlsx"</code>, Word con <code>format="docx"</code>, PowerPoint con <code>format="pptx"</code>, OpenDocument con <code>format="ods"</code> o <code>format="odt"</code>, CSV con <code>format="csv"</code>, HTML con <code>format="html"</code>. <code>max_pages</code>, <code>max_rows</code> y <code>timeout</code> (segundos) detienen un reporte que crece más de lo esperado; <code>pdfa</code>, <code>attachments</code>, las contraseñas y <code>permissions</code> se describen en <a href="#pdf">PDF/A, adjuntos, cifrado</a></td></tr>
+        <tr><td class="long"><code>render_document(template, data=None, params=None, *, ...)</code></td><td>Los mismos argumentos que <code>render</code>; devuelve <code>{"bytes", "pages", "rows"}</code>: el archivo, sus páginas y las filas leídas, en un solo llamado. <code>docx_flow=True</code> escribe un Word que fluye como texto; <code>fonts=[{"family": "Inter", "data": bytes o ruta}]</code> registra fuentes para ese render</td></tr>
         <tr><td class="long"><code>render_to_file(template, output, data=None, params=None, *, data_file, ...)</code></td><td>Los mismos argumentos; escribe el archivo en <code>output</code> a medida que se hace y devuelve <code>{"pages", "rows"}</code>. Sin <code>format</code>, decide la extensión (<code>.pdf</code>, <code>.xlsx</code>, <code>.docx</code>, <code>.pptx</code>, <code>.ods</code>, <code>.odt</code>, <code>.csv</code>, <code>.html</code>). <code>data_file</code> es un archivo de filas (un arreglo JSON o un objeto por línea) que se lee a medida que el reporte lo necesita, en vez de <code>data</code></td></tr>
         <tr><td><code>inspect(template)</code></td><td>Devuelve un dict con <code>name</code>, <code>parameters</code>, <code>fields</code> y <code>warnings</code></td></tr>
         <tr><td><code>convert(template, to="ferro")</code></td><td>Devuelve la plantilla reescrita, como <code>.ferro</code> o (<code>to="jrxml"</code>) JRXML 7. Ver <a href="#ferro">Plantillas en .ferro</a></td></tr>
@@ -694,7 +700,7 @@ def invoice_pdf(pk: int):
 &lt;dependency&gt;
   &lt;groupId&gt;io.github.cristianencarnacion&lt;/groupId&gt;
   &lt;artifactId&gt;ferroreport&lt;/artifactId&gt;
-  &lt;version&gt;1.9.0&lt;/version&gt;
+  &lt;version&gt;1.10.0&lt;/version&gt;
 &lt;/dependency&gt;</pre>
 <pre data-lang="java">Ferroreport reports = Ferroreport.local();
 

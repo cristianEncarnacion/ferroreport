@@ -71,6 +71,8 @@ pub struct CellInfo {
     pub boxed: crate::model::BoxStyle,
     /// The PDF form field the element is written as, instead of its text.
     pub field: Option<Arc<crate::model::FormField>>,
+    /// What the element asks of the Office exports (a formula, speaker notes...), if anything.
+    pub hints: Option<Arc<crate::office::CellHints>>,
 }
 
 /// What a paragraph of a text with HTML lists is: how deep in lists it is (0: not in one),
@@ -342,6 +344,8 @@ pub struct PrintDocument {
     pub landscape: bool,
     /// What the template asks of PDF output (see [`crate::Report`]).
     pub pdf: crate::model::PdfSettings,
+    /// What the template asks of Word, PowerPoint and Excel output (see [`crate::Report`]).
+    pub office: crate::office::OfficeSettings,
     pub pages: Vec<PrintPage>,
 }
 

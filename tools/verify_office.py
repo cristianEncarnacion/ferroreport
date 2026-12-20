@@ -63,6 +63,14 @@ def main():
             for fmt in ("docx", "pptx", "pdf", "xlsx"):
                 check(ROOT / f"{case}-{engine}.{fmt}", expected, pages)
             print(f"{case} {engine}: {pages} PDF pages, {len(expected)} text values per Office format")
+        # The flowing Word document (1.10.0) is filled as one page: the title and the column
+        # headings once at the top (Word repeats the heading row), the footer once at the end.
+        flowing = [TITLE] + (COLUMNS if case == "report" else [])
+        for row in rows:
+            flowing.extend([row["code"], row["description"], row["amount"]])
+        flowing.append(FOOTER)
+        check(ROOT / f"{case}-rust-flow.docx", flowing, 1)
+        print(f"{case} rust flow: {len(flowing)} text values in one flowing Word document")
 
 
 if __name__ == "__main__":

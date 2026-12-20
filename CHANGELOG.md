@@ -6,6 +6,73 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
 
 ## Unreleased
 
+## 1.10.0
+
+Word documents that flow as text, PowerPoint speaker notes, native tables and themes, Excel
+formulas, filters, frozen panes, fitted columns and currency formats, reports without pages
+(`isIgnorePagination`), fonts and page counts from npm in one call, and valid SpreadsheetML
+styles (#298).
+
+Compared with 1.9.0 on Linux (`tools/compat.py --old 1.9.0 --xlsx`), all 101 templates have
+the same pages, pixels and CSV. Their workbooks differ only in how styles are written (the
+valid form below): in `tools/compare_sheets.py`'s canonical form, every `styles.xml` and
+worksheet is the same as in 1.9.0.
+
+- **Word that flows** (`--docx-flow`, `Renderer::docx_flow`, `docxFlow` in npm and over HTTP,
+  `docx_flow` in Python, or the template's `ferroreport.export.docx.flow`): paragraphs, texts
+  tagged `h1` to `h6` with Word's *Heading 1* to *Heading 6* styles (so the navigation pane and
+  a table of contents find them; `ferroreport.export.docx.toc` puts one at the start), Word lists
+  (lines that start with a bullet or a number, and texts with `ferroreport.export.docx.list`),
+  real Word tables for rows of texts with the same columns, their heading row repeated on each
+  page, and pictures in their own paragraph. Such a document is filled as one page, unless
+  `IS_IGNORE_PAGINATION` is false. Without the option, Word documents are laid out as before,
+  like JasperReports' exporter.
+- **PowerPoint:** `ferroreport.export.pptx.notes` on a text puts it in the speaker notes of its
+  slide (a notes master and a notes page per slide that has notes);
+  `ferroreport.export.pptx.tables` on the report writes rows of texts with the same columns as
+  native tables (`a:tbl`), with each cell's fonts, colors, padding, borders and background;
+  `ferroreport.export.pptx.theme.*` sets the colors, fonts, name and background of the slide
+  master's theme, whose title and body text styles now use the theme's fonts.
+- **Excel**, with JasperReports' properties: formulas (`net.sf.jasperreports.export.xls.formula`,
+  fixed or from a `<propertyExpression>`; Excel works them out on opening), the autofilter
+  (`...xls.auto.filter`), frozen rows and columns (`...freeze.row.edge` and
+  `...freeze.column.edge` on an element of the first page, `...freeze.row` and `...freeze.column`
+  on the report), columns as wide as their texts (`...auto.fit.column`, on the report or on
+  texts), the number format of a cell (`...xls.pattern`) and numbers as numbers from the
+  template (`...detect.cell.type`). Number formats made from Java patterns keep their quoted text
+  and use the currency of the report's locale (`¤#,##0.00` in `es_DO` is `"RD$"#,##0.00`; it
+  was `$#,##0.00`).
+- **XLSX styles are valid SpreadsheetML (#298):** colors are written with their alpha
+  (`FF336699`) and the properties of fonts and of rich text runs in the order of the schema, as
+  the Open XML SDK's validator requires. They look the same: the comparison with JasperReports'
+  workbooks (`tools/compare_sheets.py`, the unit tests) now compares both in one form.
+- **Reports without pages:** `isIgnorePagination="true"`, or the `IS_IGNORE_PAGINATION`
+  parameter (which wins), fills the report as one page as tall as its content, with the page and
+  column headers once at the top and the column and page footers once under the last band, as
+  JasperReports does, in every format. Report books keep their pages.
+- **One call for the document and its pages:** `Renderer::render_document_json` and
+  `render_report_document` return a `Rendered` (`bytes`, `pages`, `rows`); `renderDocument` in
+  npm returns `{ bytes, pages, rows }`, and `render_document` in Python a dict. The HTTP API
+  already says it in `X-Report-Pages`.
+- **Fonts from npm and Python:** `render(..., { fonts: [{ family, data, bold?, italic? }] })`
+  registers TrueType or OpenType fonts for that render (`fonts=[{"family": ..., "data": ...}]`
+  in Python, with bytes or a path).
+- **Office packages are checked without Office:** a test validates the structure of every DOCX
+  (both layouts), PPTX and XLSX of the fixtures opened in Office and of a report with ñ,
+  accents and RD$ amounts: every part well-formed with a content type and reached by a
+  relationship, every relationship and `r:id` resolved, the root element each content type
+  names, and the children of the elements Office is strict about in the schema's order.
+- **pdftoppm font diagnostics (#299):** `tools/compat.py` keeps pdftoppm's font messages
+  (`No display font for 'Symbol'`) with the template and the side whose PDF caused them, lists
+  them under "Rasterizer diagnostics" and in `results.json`; `tools/poppler-fonts.conf` maps
+  those fonts to the repository's DejaVu families for a reproducible setup on Windows, macOS and
+  Linux (CONTRIBUTING.md).
+
+Library changes: `Report` has `office` and `ignore_pagination`, `PrintDocument` has `office`,
+`Element` has `hints` and `CellInfo` has `hints` (new public fields, like those earlier 1.x
+releases added); the new module `ferroreport::office` holds the property names and settings,
+and `ferroreport::pagination` the height a report without pages is filled on.
+
 ## 1.9.0
 
 - Word and PowerPoint use the report's heading tags. Word keeps table rows together,

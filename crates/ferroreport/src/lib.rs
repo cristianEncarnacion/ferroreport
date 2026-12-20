@@ -25,6 +25,7 @@ pub mod csv;
 pub mod data;
 pub mod design;
 pub mod docx;
+mod docx_flow;
 pub mod error;
 pub mod expr;
 pub mod fill;
@@ -39,7 +40,9 @@ pub mod model;
 mod odf;
 pub mod ods;
 pub mod odt;
+pub mod office;
 mod ooxml;
+pub mod pagination;
 mod paragraph;
 pub mod pdf;
 pub mod pptx;
@@ -164,6 +167,19 @@ pub struct Renderer {
     attachments: Vec<pdf::Attachment>,
     encryption: Option<crypt::Encryption>,
     signature: Option<sign::Signature>,
+    /// Word documents flow as text (see [`office::DOCX_FLOW`]), whatever the template says.
+    docx_flow: bool,
+}
+
+/// A rendered document and what it took: see [`Renderer::render_document_json`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Rendered {
+    /// The file.
+    pub bytes: Vec<u8>,
+    /// Its pages (slides in PowerPoint), as the PDF would have them.
+    pub pages: usize,
+    /// The rows read from the report's data source.
+    pub rows: usize,
 }
 
 impl Default for Renderer {
@@ -190,7 +206,66 @@ impl Renderer {
             signature: None,
             csv: Default::default(),
             html: Default::default(),
+            docx_flow: false,
         }
+    }
+
+    /// Writes Word documents that flow as text: paragraphs, headings with Word's heading
+    /// styles (so a table of contents finds them), lists and tables, instead of a table per
+    /// page laid out like JasperReports' exporter. A template asks for the same with the
+    /// property [`office::DOCX_FLOW`]. Such a document is filled as one page (as with
+    /// `isIgnorePagination`) unless the `IS_IGNORE_PAGINATION` parameter says otherwise.
+    pub fn docx_flow(mut self, on: bool) -> Renderer {
+        self.docx_flow = on;
+        self
+    }
+
+    /// Whether a report is written as a flowing Word document.
+    fn flows(&self, report: &Report, format: Format) -> bool {
+        format == Format::Docx && (self.docx_flow || report.office.docx_flow)
+    }
+
+    /// The Office settings of a filled document: the template's, with the currency symbol of
+    /// the report's locale and the renderer's Word setting.
+    fn office_settings(&self, office: &office::OfficeSettings, params: &HashMap<String, Value>) -> office::OfficeSettings {
+        let mut office = office.clone();
+        let locale = match params.get("REPORT_LOCALE") {
+            Some(Value::Str(tag)) => Locale::from_tag(tag),
+            _ => self.locale,
+        };
+        office.currency_symbol = Some(locale.currency_symbol.to_string());
+        office.docx_flow |= self.docx_flow;
+        office
+    }
+
+    /// Fills a report that ignores pagination into one page as tall as its content, and
+    /// writes it in `format`.
+    fn render_unpaged<W: std::io::Write>(
+        &mut self,
+        report: &Report,
+        rows: RowIter,
+        mut params: HashMap<String, Value>,
+        format: Format,
+        mut out: W,
+    ) -> Result<FillStats> {
+        let env = self.env(report);
+        params.insert(pagination::IGNORE_PAGINATION_PARAMETER.into(), Value::Bool(true));
+        let tall = pagination::unpaged(report);
+        let mut count = 0;
+        let rows = rows.inspect(|_| count += 1);
+        let mut doc =
+            fill::fill_rows(&tall, Box::new(rows), params.clone(), &mut self.fonts, &mut self.images, &env, self.limits)?;
+        pagination::trim(&mut doc, report);
+        doc.office = self.office_settings(&doc.office, &params);
+        doc.office.paper_height = Some(report.page_height);
+        let bytes = self.export(&doc, format)?;
+        out.write_all(&bytes).and_then(|_| out.flush()).map_err(|e| Error::Io(e.to_string()))?;
+        Ok(FillStats { pages: doc.pages.len(), rows: count })
+    }
+
+    /// Whether `report` is filled as one page, in `format`.
+    fn is_unpaged(&self, report: &Report, params: &HashMap<String, Value>, format: Format) -> bool {
+        !fill::is_book(report) && pagination::ignores_pagination(report, params, self.flows(report, format))
     }
 
     /// Sets the default locale for number and date formatting (`en_US`, `es_DO`, `es_ES`, ...).
@@ -399,8 +474,19 @@ impl Renderer {
     /// Fills a parsed report into a print document.
     pub fn fill(&mut self, report: &Report, records: &[Record], params: HashMap<String, Value>) -> Result<PrintDocument> {
         let env = self.env(report);
-        let params = self.with_locale(report, params);
-        fill::fill_slice(report, records, params, &mut self.fonts, &mut self.images, &env, self.limits)
+        let mut params = self.with_locale(report, params);
+        let mut doc = if !fill::is_book(report) && pagination::ignores_pagination(report, &params, false) {
+            params.insert(pagination::IGNORE_PAGINATION_PARAMETER.into(), Value::Bool(true));
+            let tall = pagination::unpaged(report);
+            let mut doc = fill::fill_slice(&tall, records, params.clone(), &mut self.fonts, &mut self.images, &env, self.limits)?;
+            pagination::trim(&mut doc, report);
+            doc.office.paper_height = Some(report.page_height);
+            doc
+        } else {
+            fill::fill_slice(report, records, params.clone(), &mut self.fonts, &mut self.images, &env, self.limits)?
+        };
+        doc.office = self.office_settings(&doc.office, &params);
+        Ok(doc)
     }
 
     fn env(&self, report: &Report) -> expr::EvalEnv<'static> {
@@ -448,8 +534,12 @@ impl Renderer {
         format: Format,
         mut out: W,
     ) -> Result<FillStats> {
-        let env = self.env(report);
         let params = self.with_locale(report, params);
+        if self.is_unpaged(report, &params, format) {
+            return self.render_unpaged(report, rows, params, format, out);
+        }
+        let env = self.env(report);
+        let office = self.office_settings(&report.office, &params);
         match format {
             Format::Pdf => {
                 let options = self.pdf_options(&report.name, &report.pdf);
@@ -482,6 +572,13 @@ impl Renderer {
                 Ok(stats)
             }
             Format::Docx => {
+                if office.docx_flow {
+                    let mut sink = docx_flow::FlowStream::new(out, &report.name, report.page_width, report.page_height, &office)?;
+                    let stats =
+                        fill::fill_to(report, rows, params, &mut self.fonts, &mut self.images, &env, self.limits, &mut sink)?;
+                    sink.finish()?;
+                    return Ok(stats);
+                }
                 let mut sink = docx::DocxStream::new(out, &report.name, report.page_width, report.page_height, report.landscape)?;
                 let stats = fill::fill_to(report, rows, params, &mut self.fonts, &mut self.images, &env, self.limits, &mut sink)?;
                 sink.finish()?;
@@ -494,7 +591,7 @@ impl Renderer {
                 Ok(stats)
             }
             Format::Pptx => {
-                let mut sink = pptx::PptxStream::new(out, &report.name, report.page_width, report.page_height)?;
+                let mut sink = pptx::PptxStream::new(out, &report.name, report.page_width, report.page_height)?.office(&office);
                 let stats = fill::fill_to(report, rows, params, &mut self.fonts, &mut self.images, &env, self.limits, &mut sink)?;
                 sink.finish()?;
                 Ok(stats)
@@ -502,7 +599,9 @@ impl Renderer {
             Format::Xlsx | Format::Ods => {
                 let mut count = 0;
                 let rows = rows.inspect(|_| count += 1);
-                let doc = fill::fill_rows(report, Box::new(rows), params, &mut self.fonts, &mut self.images, &env, self.limits)?;
+                let mut doc =
+                    fill::fill_rows(report, Box::new(rows), params, &mut self.fonts, &mut self.images, &env, self.limits)?;
+                doc.office = office;
                 let bytes = self.export(&doc, format)?;
                 out.write_all(&bytes).and_then(|_| out.flush()).map_err(|e| Error::Io(e.to_string()))?;
                 Ok(FillStats { pages: doc.pages.len(), rows: count })
@@ -565,6 +664,10 @@ impl Renderer {
         // One environment for every pass: `new Date()` must say the same in each.
         let env = self.env(report);
         let params = self.with_locale(report, params);
+        if self.is_unpaged(report, &params, format) {
+            return self.render_unpaged(report, rows()?, params, format, out);
+        }
+        let office = self.office_settings(&report.office, &params);
         let page = (report.page_width, report.page_height, report.landscape);
         if format == Format::Odt {
             let stream = odt::OdtStream::new(out, &report.name, page.0, page.1, page.2)?;
@@ -613,7 +716,9 @@ impl Renderer {
                 let (styles, out) = measure.into_styles()?;
                 Sheet::Ods(Box::new(ods::OdsStream::streamed(out, columns, &report.name, page, self.xlsx.clone(), styles)?))
             }
-            _ => Sheet::Xlsx(Box::new(xlsx::XlsxStream::new(out, columns, &report.name, w, h, landscape, self.xlsx.clone())?)),
+            _ => Sheet::Xlsx(Box::new(
+                xlsx::XlsxStream::new(out, columns, &report.name, w, h, landscape, self.xlsx.clone())?.office(&office),
+            )),
         };
         let stats = match kept {
             // A report that fits in memory is written from the pages of the first pass.
@@ -689,6 +794,7 @@ impl Renderer {
             Format::Xlsx => self.to_xlsx(doc, &self.xlsx)?,
             Format::Csv => self.to_csv(doc, &self.csv).into_bytes(),
             Format::Html => html::write_html(doc, &self.fonts, &self.html)?.into_bytes(),
+            Format::Docx if doc.office.docx_flow || self.docx_flow => docx_flow::write_docx(doc, &self.fonts)?,
             Format::Docx => docx::write_docx(doc, &self.fonts)?,
             Format::Ods => self.to_ods(doc, &self.xlsx)?,
             Format::Odt => odt::write_odt(doc, &self.fonts)?,
@@ -722,6 +828,17 @@ impl Renderer {
         params: &serde_json::Value,
         format: Format,
     ) -> Result<Vec<u8>> {
+        Ok(self.render_report_document(report, rows, params, format)?.bytes)
+    }
+
+    /// Like [`Renderer::render_document_json`], with a template already parsed.
+    pub fn render_report_document(
+        &mut self,
+        report: &Report,
+        rows: &serde_json::Value,
+        params: &serde_json::Value,
+        format: Format,
+    ) -> Result<Rendered> {
         let params = self.with_locale(report, params_from_json(report, params)?);
         // Milliseconds since 1970 in the rows are read on the report's clock.
         let zone = match params.get("REPORT_TIME_ZONE") {
@@ -733,14 +850,36 @@ impl Renderer {
             data::records_from_json(report, rows)?
         };
         let mut out = Vec::new();
-        if matches!(format, Format::Xlsx | Format::Ods | Format::Odt) {
+        let stats = if matches!(format, Format::Xlsx | Format::Ods | Format::Odt) {
             // A workbook or an OpenDocument file may read the rows more than once.
             let mut rows = || -> Result<RowIter> { Ok(Box::new(records.iter().cloned().map(Ok))) };
-            self.render_rows_to(report, &mut rows, params, format, &mut out)?;
+            self.render_rows_to(report, &mut rows, params, format, &mut out)?
         } else {
-            self.render_to(report, Box::new(records.into_iter().map(Ok)), params, format, &mut out)?;
-        }
-        Ok(out)
+            self.render_to(report, Box::new(records.into_iter().map(Ok)), params, format, &mut out)?
+        };
+        Ok(Rendered { bytes: out, pages: stats.pages, rows: stats.rows })
+    }
+
+    /// Like [`Renderer::render_json_as`], returning the file with its number of pages and of
+    /// rows read, in one call.
+    ///
+    /// ```no_run
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let template = std::fs::read_to_string("invoice.jrxml")?;
+    /// let rows = serde_json::json!([{ "item": "Café", "amount": 1200 }]);
+    /// let done = ferroreport::Renderer::new().render_document_json(&template, &rows, &serde_json::json!({}), ferroreport::Format::Docx)?;
+    /// println!("{} pages, {} bytes", done.pages, done.bytes.len());
+    /// # Ok(()) }
+    /// ```
+    pub fn render_document_json(
+        &mut self,
+        template: &str,
+        rows: &serde_json::Value,
+        params: &serde_json::Value,
+        format: Format,
+    ) -> Result<Rendered> {
+        let report = self.parse(template)?;
+        self.render_report_document(&report, rows, params, format)
     }
 
     /// Font families that were substituted during the last fills.

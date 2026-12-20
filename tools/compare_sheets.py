@@ -26,6 +26,19 @@ def anchors(z: zipfile.ZipFile) -> list:
     return [re.sub(r"\s+", "", a) + f for a, f in re.findall(r"<xdr:from>(.*?)</xdr:to>.*?(<a:fillRect[^>]*>)", d, re.S)]
 
 
+def canonical(xml: str) -> str:
+    """SpreadsheetML in one form (#298): ferroreport writes opaque ARGB colors (FF336699) and
+    the properties of fonts and rich text runs in the schema's order; JasperReports writes RGB
+    colors and its own order. Neither difference shows, so both are compared in this form."""
+    xml = re.sub(r'rgb="FF([0-9A-Fa-f]{6})"', r'rgb="\1"', xml)
+
+    def sort_children(m):
+        children = sorted(re.sub(r"\s+/>", "/>", c.strip()) for c in re.findall(r"<[^<>]+>", m.group(2)))
+        return m.group(1) + "".join(children) + m.group(3)
+
+    return re.sub(r"(<font>|<rPr>)(.*?)(</font>|</rPr>)", sort_children, xml, flags=re.S)
+
+
 def first_difference(a: str, b: str) -> str:
     la, lb = a.replace(">", ">\n").splitlines(), b.replace(">", ">\n").splitlines()
     for i, (x, y) in enumerate(zip(la, lb)):
@@ -79,7 +92,7 @@ def compare(fx: Path, args) -> tuple:
         else:
             with zipfile.ZipFile(jasper) as za, zipfile.ZipFile(ours) as zb:
                 for part in PARTS:
-                    a, b = za.read(part).decode(), zb.read(part).decode()
+                    a, b = canonical(za.read(part).decode()), canonical(zb.read(part).decode())
                     if a != b:
                         notes.append(f"{part} " + first_difference(a, b))
                 # Pictures: where each one is anchored and how it fills its cells (media names,

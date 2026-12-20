@@ -575,6 +575,9 @@ pub struct Element {
     pub tag: Option<Tag>,
     /// Where the element leads when clicked, the anchor it is and its bookmark, if any.
     pub link: Option<Box<Hyperlink>>,
+    /// What the element asks of the Office exports (its `net.sf.jasperreports.export.xls.*` and
+    /// `ferroreport.export.*` properties), if anything.
+    pub hints: Option<Arc<crate::office::ElementHints>>,
     pub kind: ElementKind,
 }
 
@@ -732,6 +735,11 @@ pub struct Report {
     pub horizontal: bool,
     /// What the template asks of PDF output (its `net.sf.jasperreports.export.pdf.*` properties).
     pub pdf: PdfSettings,
+    /// What the template asks of Word, PowerPoint and Excel output (see [`crate::office`]).
+    pub office: crate::office::OfficeSettings,
+    /// `isIgnorePagination`: the report is one page as tall as its content (the
+    /// `IS_IGNORE_PAGINATION` parameter wins over it).
+    pub ignore_pagination: bool,
     pub warnings: Vec<String>,
 }
 

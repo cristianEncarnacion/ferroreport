@@ -12,11 +12,12 @@
 use crate::fonts::FontSet;
 use crate::grid::{self, Node, What};
 use crate::model::{BoxStyle, Color, HAlign, LineStyle, Pen, Rotation, VAlign};
+use crate::office::{OfficeSettings, PptxTheme, THEME_COLORS};
 use crate::ooxml::{self, Media};
 use crate::print::{CellInfo, LinkInfo, LinkTarget, PrintItem, Shape};
 use crate::xlsx::escape;
 use crate::zip::ZipStream;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -35,6 +36,13 @@ const MAX_SLIDE: i64 = 51_206_400;
 const SLIDE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide";
 const HYPERLINK_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const LAYOUT_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout";
+const NOTES_SLIDE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide";
+const NOTES_MASTER_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster";
+const THEME_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
+const TABLE_URI: &str = "http://schemas.openxmlformats.org/drawingml/2006/table";
+/// The size of the notes pages (7.5 by 10 inches, as PowerPoint makes them).
+const NOTES_WIDTH: i64 = 6_858_000;
+const NOTES_HEIGHT: i64 = 9_144_000;
 
 fn io(e: std::io::Error) -> crate::Error {
     crate::Error::Io(e.to_string())
@@ -62,6 +70,8 @@ enum Link {
 struct SlideRels {
     pictures: Vec<String>,
     links: Vec<Link>,
+    /// The speaker notes of the slide, one paragraph each.
+    notes: Vec<String>,
 }
 
 /// Writes a presentation slide by slide.
@@ -84,6 +94,9 @@ pub struct PptxStream<W: std::io::Write> {
     rels: SlideRels,
     next_id: u32,
     has_title: bool,
+    office: OfficeSettings,
+    /// The texts of the page drawn elsewhere (in the notes, in a table), by address.
+    taken: HashSet<usize>,
 }
 
 impl<W: std::io::Write> PptxStream<W> {
@@ -102,7 +115,15 @@ impl<W: std::io::Write> PptxStream<W> {
             rels: SlideRels::default(),
             next_id: 2,
             has_title: false,
+            office: OfficeSettings::default(),
+            taken: HashSet::new(),
         })
+    }
+
+    /// What the template asks of PowerPoint: native tables, the theme of the slide master.
+    pub fn office(mut self, office: &OfficeSettings) -> Self {
+        self.office = office.clone();
+        self
     }
 
     /// Ends the presentation and writes the rest of the package.
@@ -113,6 +134,15 @@ impl<W: std::io::Write> PptxStream<W> {
             ooxml::relationship(&mut rels, "rIdLayout", LAYOUT_REL, "../slideLayouts/slideLayout1.xml", false);
             for name in &slide.pictures {
                 ooxml::relationship(&mut rels, &picture_id(name), ooxml::IMAGE, &format!("../media/{name}"), false);
+            }
+            if !slide.notes.is_empty() {
+                ooxml::relationship(
+                    &mut rels,
+                    "rIdNotes",
+                    NOTES_SLIDE_REL,
+                    &format!("../notesSlides/notesSlide{}.xml", i + 1),
+                    false,
+                );
             }
             for (n, link) in slide.links.iter().enumerate() {
                 let id = format!("rIdLink{n}");
@@ -134,7 +164,11 @@ impl<W: std::io::Write> PptxStream<W> {
             self.zip.add(&format!("ppt/slides/_rels/slide{}.xml.rels", i + 1), rels.as_bytes()).map_err(io)?;
         }
 
+        let noted: Vec<usize> = (0..count).filter(|&i| !self.slides[i].notes.is_empty()).collect();
         let mut pres = String::from(PRESENTATION_HEAD);
+        if !noted.is_empty() {
+            pres.push_str("<p:notesMasterIdLst><p:notesMasterId r:id=\"rIdNotesMaster\"/></p:notesMasterIdLst>");
+        }
         if count > 0 {
             pres.push_str("<p:sldIdLst>");
             for i in 0..count {
@@ -144,8 +178,10 @@ impl<W: std::io::Write> PptxStream<W> {
         }
         let _ = writeln!(
             pres,
-            "<p:sldSz cx=\"{}\" cy=\"{}\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/></p:presentation>",
-            self.width, self.height
+            "<p:sldSz cx=\"{}\" cy=\"{}\"/><p:notesSz cx=\"{NOTES_WIDTH}\" cy=\"{NOTES_HEIGHT}\"/>{}</p:presentation>",
+            self.width,
+            self.height,
+            text_styles_default(&self.office.pptx_theme)
         );
         self.zip.add("ppt/presentation.xml", pres.as_bytes()).map_err(io)?;
         let mut rels = String::from(ooxml::RELATIONSHIPS_HEAD);
@@ -156,13 +192,10 @@ impl<W: std::io::Write> PptxStream<W> {
             "slideMasters/slideMaster1.xml",
             false,
         );
-        ooxml::relationship(
-            &mut rels,
-            "rIdTheme",
-            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme",
-            "theme/theme1.xml",
-            false,
-        );
+        ooxml::relationship(&mut rels, "rIdTheme", THEME_REL, "theme/theme1.xml", false);
+        if !noted.is_empty() {
+            ooxml::relationship(&mut rels, "rIdNotesMaster", NOTES_MASTER_REL, "notesMasters/notesMaster1.xml", false);
+        }
         ooxml::relationship(
             &mut rels,
             "rIdTableStyles",
@@ -176,13 +209,33 @@ impl<W: std::io::Write> PptxStream<W> {
         rels.push_str("\n</Relationships>\n");
         self.zip.add("ppt/_rels/presentation.xml.rels", rels.as_bytes()).map_err(io)?;
 
-        let master = SLIDE_MASTER.replace("{tree}", EMPTY_TREE);
+        let theme = &self.office.pptx_theme;
+        let master = SLIDE_MASTER
+            .replace("{tree}", EMPTY_TREE)
+            .replace("{background}", &hex(theme.background))
+            .replace("{styles}", &master_text_styles());
         self.zip.add("ppt/slideMasters/slideMaster1.xml", master.as_bytes()).map_err(io)?;
         self.zip.add("ppt/slideMasters/_rels/slideMaster1.xml.rels", MASTER_RELS.as_bytes()).map_err(io)?;
         let layout = SLIDE_LAYOUT.replace("{tree}", EMPTY_TREE);
         self.zip.add("ppt/slideLayouts/slideLayout1.xml", layout.as_bytes()).map_err(io)?;
         self.zip.add("ppt/slideLayouts/_rels/slideLayout1.xml.rels", LAYOUT_RELS.as_bytes()).map_err(io)?;
-        self.zip.add("ppt/theme/theme1.xml", THEME.as_bytes()).map_err(io)?;
+        self.zip.add("ppt/theme/theme1.xml", theme_xml(theme).as_bytes()).map_err(io)?;
+        if !noted.is_empty() {
+            self.zip.add("ppt/theme/theme2.xml", theme_xml(theme).as_bytes()).map_err(io)?;
+            self.zip.add("ppt/notesMasters/notesMaster1.xml", notes_master().as_bytes()).map_err(io)?;
+            self.zip.add("ppt/notesMasters/_rels/notesMaster1.xml.rels", NOTES_MASTER_RELS.as_bytes()).map_err(io)?;
+            for &i in &noted {
+                let n = i + 1;
+                self.zip
+                    .add(&format!("ppt/notesSlides/notesSlide{n}.xml"), notes_slide(&self.slides[i].notes).as_bytes())
+                    .map_err(io)?;
+                let mut rels = String::from(ooxml::RELATIONSHIPS_HEAD);
+                ooxml::relationship(&mut rels, "rIdNotesMaster", NOTES_MASTER_REL, "../notesMasters/notesMaster1.xml", false);
+                ooxml::relationship(&mut rels, "rIdSlide", SLIDE_REL, &format!("../slides/slide{n}.xml"), false);
+                rels.push_str("\n</Relationships>\n");
+                self.zip.add(&format!("ppt/notesSlides/_rels/notesSlide{n}.xml.rels"), rels.as_bytes()).map_err(io)?;
+            }
+        }
         self.zip.add("ppt/tableStyles.xml", TABLE_STYLES.as_bytes()).map_err(io)?;
 
         let mut types = String::from(CONTENT_TYPES_HEAD);
@@ -191,6 +244,16 @@ impl<W: std::io::Write> PptxStream<W> {
                 types,
                 "<Override PartName=\"/ppt/slides/slide{i}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slide+xml\"/>"
             );
+        }
+        if !noted.is_empty() {
+            types.push_str("<Override PartName=\"/ppt/notesMasters/notesMaster1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml\"/><Override PartName=\"/ppt/theme/theme2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/>");
+            for &i in &noted {
+                let _ = write!(
+                    types,
+                    "<Override PartName=\"/ppt/notesSlides/notesSlide{}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml\"/>",
+                    i + 1
+                );
+            }
         }
         types.push_str("</Types>\n");
         self.zip.add("[Content_Types].xml", types.as_bytes()).map_err(io)?;
@@ -224,11 +287,43 @@ impl<W: std::io::Write> PptxStream<W> {
         self.next_id = 2;
         self.has_title = false;
         self.rels = SlideRels::default();
+        self.taken.clear();
+        // Texts for the notes, then the rows of texts that are tables, are not drawn as boxes.
+        let mut texts = Vec::new();
+        page_texts(&nodes, &mut texts);
+        let mut shown = Vec::new();
+        for t in texts {
+            if t.hints.as_ref().is_some_and(|h| h.notes) {
+                self.taken.insert(t as *const CellInfo as usize);
+                self.rels.notes.extend(t.text.split('\n').map(|l| l.trim_end_matches('\r').to_string()));
+            } else {
+                shown.push(t);
+            }
+        }
+        let tables: Vec<crate::office::TableRun<'_>> = if self.office.pptx_tables {
+            crate::office::blocks(crate::office::lines(shown))
+                .into_iter()
+                .filter_map(|b| match b {
+                    crate::office::Block::Table(t) => Some(t),
+                    crate::office::Block::Line(_) => None,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for table in &tables {
+            for row in &table.rows {
+                self.taken.extend(row.cells.iter().map(|c| *c as *const CellInfo as usize));
+            }
+        }
         let mut out = std::mem::take(&mut self.buf);
         out.clear();
         out.push_str(SLIDE_HEAD);
         out.push_str(TREE_HEAD);
         self.nodes(&mut out, &nodes, fonts);
+        for table in &tables {
+            self.table(&mut out, table);
+        }
         out.push_str("</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>\n");
         self.buf = out;
     }
@@ -463,7 +558,74 @@ impl<W: std::io::Write> PptxStream<W> {
         out.push_str("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>");
     }
 
+    /// A native table of rows of texts.
+    fn table(&mut self, out: &mut String, table: &crate::office::TableRun<'_>) {
+        let widths = crate::office::column_widths(&table.columns);
+        let heights: Vec<f32> = table
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| match table.rows.get(i + 1) {
+                Some(next) => (next.top - row.top).max(row.bottom - row.top).max(1.0),
+                None => (row.bottom - row.top).max(1.0),
+            })
+            .collect();
+        let (x, y) = (table.columns[0].0, table.rows[0].top);
+        let id = self.id();
+        let _ = write!(
+            out,
+            "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"{id}\" name=\"Table {id}\"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp=\"1\"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"{}\" y=\"{}\"/><a:ext cx=\"{}\" cy=\"{}\"/></p:xfrm><a:graphic><a:graphicData uri=\"{TABLE_URI}\"><a:tbl><a:tblPr/><a:tblGrid>",
+            emu(x),
+            emu(y),
+            widths.iter().map(|w| emu(*w)).sum::<i64>(),
+            heights.iter().map(|h| emu(*h)).sum::<i64>()
+        );
+        for w in &widths {
+            let _ = write!(out, "<a:gridCol w=\"{}\"/>", emu(*w));
+        }
+        out.push_str("</a:tblGrid>");
+        for (row, h) in table.rows.iter().zip(&heights) {
+            let _ = write!(out, "<a:tr h=\"{}\">", emu(*h));
+            for t in &row.cells {
+                out.push_str("<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>");
+                let spacing = self.spacing.get(&(*t as *const CellInfo as usize)).copied();
+                paragraphs(out, t, spacing);
+                let p = t.boxed.padding;
+                let anchor = match t.valign {
+                    VAlign::Top => "t",
+                    VAlign::Middle => "ctr",
+                    VAlign::Bottom => "b",
+                };
+                let _ = write!(
+                    out,
+                    "</a:txBody><a:tcPr marL=\"{}\" marR=\"{}\" marT=\"{}\" marB=\"{}\" anchor=\"{anchor}\">",
+                    emu(p.left),
+                    emu(p.right),
+                    emu(p.top),
+                    emu(p.bottom)
+                );
+                for (tag, pen) in
+                    [("a:lnL", &t.boxed.left), ("a:lnR", &t.boxed.right), ("a:lnT", &t.boxed.top), ("a:lnB", &t.boxed.bottom)]
+                {
+                    cell_line(out, tag, pen);
+                }
+                match t.back {
+                    Some(c) => {
+                        let _ = write!(out, "<a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill>", hex(c));
+                    }
+                    None => out.push_str("<a:noFill/>"),
+                }
+                out.push_str("</a:tcPr></a:tc>");
+            }
+            out.push_str("</a:tr>");
+        }
+        out.push_str("</a:tbl></a:graphicData></a:graphic></p:graphicFrame>");
+    }
+
     fn text(&mut self, out: &mut String, node: &Node<'_>, t: &CellInfo) {
+        if self.taken.contains(&(t as *const CellInfo as usize)) {
+            return;
+        }
         let click = self.click(node);
         let id = self.id();
         let title = !self.has_title && t.tag == Some(crate::model::Tag::Heading(1));
@@ -706,6 +868,105 @@ fn run_props(out: &mut String, style: &crate::rich::RunStyle, tag: &str) {
     let _ = write!(out, "<a:latin typeface=\"{name}\"/><a:ea typeface=\"{name}\"/><a:cs typeface=\"{name}\"/></{tag}>");
 }
 
+/// The texts of a page, those in frames included.
+fn page_texts<'a>(nodes: &[Node<'a>], out: &mut Vec<&'a CellInfo>) {
+    for node in nodes {
+        match &node.what {
+            What::Text(t) => out.push(t),
+            What::Shape(_, children, _) => page_texts(children, out),
+        }
+    }
+}
+
+/// A border of a table cell (`a:lnL`...): the pen, or none.
+fn cell_line(out: &mut String, tag: &str, pen: &Pen) {
+    if pen.width <= 0.0 {
+        let _ = write!(out, "<{tag} w=\"0\"><a:noFill/></{tag}>");
+        return;
+    }
+    let dash = match pen.style {
+        LineStyle::Dashed => "dash",
+        LineStyle::Dotted => "sysDot",
+        _ => "solid",
+    };
+    let _ = write!(
+        out,
+        "<{tag} w=\"{}\"><a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill><a:prstDash val=\"{dash}\"/></{tag}>",
+        emu(pen.width).max(1),
+        hex(pen.color)
+    );
+}
+
+/// The theme of the slide master: its colors and fonts.
+fn theme_xml(theme: &PptxTheme) -> String {
+    let mut colors = String::new();
+    for (name, color) in THEME_COLORS.iter().zip(&theme.colors) {
+        let _ = write!(colors, "<a:{name}><a:srgbClr val=\"{}\"/></a:{name}>", hex(*color));
+    }
+    THEME
+        .replace("{name}", &escape(&theme.name))
+        .replace("{colors}", &colors)
+        .replace("{major}", &escape(&theme.major_font))
+        .replace("{minor}", &escape(&theme.minor_font))
+}
+
+/// The text styles of the master: titles in the theme's heading font, the rest in its body
+/// font, in the theme's text color.
+fn master_text_styles() -> String {
+    let level = |font: &str, size: u32| {
+        format!(
+            "<a:lvl1pPr><a:defRPr sz=\"{size}\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill><a:latin typeface=\"{font}\"/><a:ea typeface=\"{font}\"/><a:cs typeface=\"{font}\"/></a:defRPr></a:lvl1pPr>"
+        )
+    };
+    format!(
+        "<p:txStyles><p:titleStyle>{}</p:titleStyle><p:bodyStyle>{}</p:bodyStyle><p:otherStyle>{}</p:otherStyle></p:txStyles>",
+        level("+mj-lt", 4400),
+        level("+mn-lt", 2000),
+        level("+mn-lt", 1800)
+    )
+}
+
+/// The presentation's default text style: the theme's body font.
+fn text_styles_default(_theme: &PptxTheme) -> String {
+    String::from(
+        "<p:defaultTextStyle><a:lvl1pPr><a:defRPr><a:latin typeface=\"+mn-lt\"/><a:ea typeface=\"+mn-ea\"/><a:cs typeface=\"+mn-cs\"/></a:defRPr></a:lvl1pPr></p:defaultTextStyle>",
+    )
+}
+
+/// The master of the notes pages: the picture of the slide above, the notes under it.
+fn notes_master() -> String {
+    let (w, h) = (NOTES_WIDTH, NOTES_HEIGHT);
+    let (margin, image_h) = (w / 8, h * 3 / 8);
+    format!(
+        "{NOTES_HEAD}<p:notesMaster {NS}><p:cSld><p:bg><p:bgRef idx=\"1001\"><a:schemeClr val=\"bg1\"/></p:bgRef></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Slide Image Placeholder 1\"/><p:cNvSpPr><a:spLocks noGrp=\"1\" noRot=\"1\" noChangeAspect=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"sldImg\" idx=\"2\"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"{margin}\" y=\"{margin}\"/><a:ext cx=\"{}\" cy=\"{image_h}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:noFill/></p:spPr></p:sp><p:sp><p:nvSpPr><p:cNvPr id=\"3\" name=\"Notes Placeholder 2\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"body\" sz=\"quarter\" idx=\"3\"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"{margin}\" y=\"{}\"/><a:ext cx=\"{}\" cy=\"{}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr vert=\"horz\" lIns=\"91440\" tIns=\"45720\" rIns=\"91440\" bIns=\"45720\" rtlCol=\"0\"/><a:lstStyle/><a:p><a:endParaRPr lang=\"es-DO\"/></a:p></p:txBody></p:sp></p:spTree></p:cSld><p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/><p:notesStyle><a:lvl1pPr marL=\"0\" algn=\"l\" rtl=\"0\"><a:defRPr sz=\"1200\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill><a:latin typeface=\"+mn-lt\"/><a:ea typeface=\"+mn-ea\"/><a:cs typeface=\"+mn-cs\"/></a:defRPr></a:lvl1pPr></p:notesStyle></p:notesMaster>\n",
+        w - 2 * margin,
+        margin * 2 + image_h,
+        w - 2 * margin,
+        h - margin * 3 - image_h
+    )
+}
+
+/// The notes page of a slide: its picture and its notes, a paragraph per line.
+fn notes_slide(notes: &[String]) -> String {
+    let mut body = String::new();
+    for line in notes {
+        if line.is_empty() {
+            body.push_str("<a:p><a:endParaRPr dirty=\"0\"/></a:p>");
+        } else {
+            let _ = write!(body, "<a:p><a:r><a:rPr dirty=\"0\"/><a:t>{}</a:t></a:r></a:p>", escape(line));
+        }
+    }
+    format!(
+        "{NOTES_HEAD}<p:notes {NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Slide Image Placeholder 1\"/><p:cNvSpPr><a:spLocks noGrp=\"1\" noRot=\"1\" noChangeAspect=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"sldImg\"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp><p:sp><p:nvSpPr><p:cNvPr id=\"3\" name=\"Notes Placeholder 2\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"body\" idx=\"1\"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>{body}</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>\n"
+    )
+}
+
+const NOTES_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
+
+const NS: &str = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"";
+
+const NOTES_MASTER_RELS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rIdTheme\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme\" Target=\"../theme/theme2.xml\"/></Relationships>\n";
+
 const PRESENTATION_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<p:presentation xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" saveSubsetFonts=\"1\"><p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rIdMaster\"/></p:sldMasterIdLst>";
 
 const SLIDE_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<p:sld xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld>";
@@ -714,7 +975,7 @@ const TREE_HEAD: &str = "<p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:
 
 const EMPTY_TREE: &str = "<p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr></p:spTree>";
 
-const SLIDE_MASTER: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<p:sldMaster xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>{tree}</p:cSld><p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/><p:sldLayoutIdLst><p:sldLayoutId id=\"2147483649\" r:id=\"rIdLayout\"/></p:sldLayoutIdLst></p:sldMaster>\n";
+const SLIDE_MASTER: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<p:sldMaster xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val=\"{background}\"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>{tree}</p:cSld><p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/><p:sldLayoutIdLst><p:sldLayoutId id=\"2147483649\" r:id=\"rIdLayout\"/></p:sldLayoutIdLst>{styles}</p:sldMaster>\n";
 
 const MASTER_RELS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rIdLayout\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout\" Target=\"../slideLayouts/slideLayout1.xml\"/><Relationship Id=\"rIdTheme\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme\" Target=\"../theme/theme1.xml\"/></Relationships>\n";
 
@@ -722,8 +983,8 @@ const SLIDE_LAYOUT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=
 
 const LAYOUT_RELS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rIdMaster\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster\" Target=\"../slideMasters/slideMaster1.xml\"/></Relationships>\n";
 
-/// A theme of plain colors and the DejaVu fonts (a slide master needs one).
-const THEME: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"ferroreport\"><a:themeElements><a:clrScheme name=\"ferroreport\"><a:dk1><a:srgbClr val=\"000000\"/></a:dk1><a:lt1><a:srgbClr val=\"FFFFFF\"/></a:lt1><a:dk2><a:srgbClr val=\"333333\"/></a:dk2><a:lt2><a:srgbClr val=\"EEEEEE\"/></a:lt2><a:accent1><a:srgbClr val=\"2B4C7E\"/></a:accent1><a:accent2><a:srgbClr val=\"C0392B\"/></a:accent2><a:accent3><a:srgbClr val=\"1E8449\"/></a:accent3><a:accent4><a:srgbClr val=\"7D3C98\"/></a:accent4><a:accent5><a:srgbClr val=\"2E86C1\"/></a:accent5><a:accent6><a:srgbClr val=\"D68910\"/></a:accent6><a:hlink><a:srgbClr val=\"0000FF\"/></a:hlink><a:folHlink><a:srgbClr val=\"800080\"/></a:folHlink></a:clrScheme><a:fontScheme name=\"ferroreport\"><a:majorFont><a:latin typeface=\"DejaVu Sans\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:majorFont><a:minorFont><a:latin typeface=\"DejaVu Sans\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:minorFont></a:fontScheme><a:fmtScheme name=\"ferroreport\"><a:fillStyleLst><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w=\"9525\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln><a:ln w=\"12700\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln><a:ln w=\"19050\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>\n";
+/// A theme (a slide master needs one): its name, colors and fonts are filled in by [`theme_xml`].
+const THEME: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"{name}\"><a:themeElements><a:clrScheme name=\"{name}\">{colors}</a:clrScheme><a:fontScheme name=\"{name}\"><a:majorFont><a:latin typeface=\"{major}\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:majorFont><a:minorFont><a:latin typeface=\"{minor}\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:minorFont></a:fontScheme><a:fmtScheme name=\"{name}\"><a:fillStyleLst><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w=\"9525\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln><a:ln w=\"12700\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln><a:ln w=\"19050\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>\n";
 
 const TABLE_STYLES: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<a:tblStyleLst xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" def=\"{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}\"/>\n";
 

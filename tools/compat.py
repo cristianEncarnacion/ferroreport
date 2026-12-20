@@ -60,7 +60,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from compare import MATCH_THRESHOLD, NOW, diff_page, fixture_args, load, rasterize  # noqa: E402
+from compare import MATCH_THRESHOLD, NOW, diff_page, fixture_args, load, rasterize_with_diagnostics  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "cristianEncarnacion/ferroreport"
@@ -337,15 +337,22 @@ def compare(item, binaries: dict, out_root: Path, dpi: int, xlsx: bool) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         drawn = {}
 
+        fonts = {}
+
         def pages(side):
-            """The page pictures of a side's PDF, drawn once."""
+            """The page pictures of a side's PDF, drawn once; pdftoppm's font messages are kept
+            with the side they came from (#299)."""
             if side not in drawn:
-                drawn[side] = rasterize(out / f"{side}.pdf", dpi, Path(tmp) / side)
+                drawn[side], messages = rasterize_with_diagnostics(out / f"{side}.pdf", dpi, Path(tmp) / side)
+                if messages:
+                    fonts[side] = messages
             return drawn[side]
 
         row.update(compare_outputs(out, "old", formats, failed, pages, ""))
         if "base" in binaries:
             row["base"] = compare_outputs(out, "base", formats, failed, pages, "base-")
+        if fonts:
+            row["rasterizer"] = fonts
     return row
 
 
@@ -478,6 +485,22 @@ def markdown(rows, labels: dict, xlsx: bool) -> str:
         for r in errors:
             for what, err in r["errors"].items():
                 lines.append(f"- {r['template']}, {what}: {cell(err, 200)}")
+    drawn = [r for r in rows if r.get("rasterizer")]
+    if drawn:
+        lines += [
+            "",
+            "## Rasterizer diagnostics",
+            "",
+            "pdftoppm drew text of these PDFs in a fallback font, because the font is neither in "
+            "the PDF nor on this machine: their pixels may hide glyph differences. See "
+            "CONTRIBUTING.md (Fonts for pdftoppm) for a setup that has them.",
+            "",
+            "| Template | Side | Messages |",
+            "|---|---|---|",
+        ]
+        for r in drawn:
+            for side, messages in sorted(r["rasterizer"].items()):
+                lines.append(f"| {r['template']} | {side} | {cell('; '.join(messages), 200)} |")
     failures = [r for r in rows if r["result"] == "error"]
     if failures:
         lines += ["", "## Failed templates", "", "These could not be compared (the traceback is in the job's log):", ""]

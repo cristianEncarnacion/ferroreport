@@ -17,7 +17,7 @@ from typing import Any, Iterable, Mapping, Optional, Union
 
 from . import _ferroreport
 
-__all__ = ["render", "render_to_file", "inspect", "convert", "FerroreportError", "__version__"]
+__all__ = ["render", "render_document", "render_to_file", "inspect", "convert", "FerroreportError", "__version__"]
 __version__ = _ferroreport.__version__
 
 PathLike = Union[str, "os.PathLike[str]"]
@@ -157,6 +157,8 @@ def render(
     password: Optional[str] = None,
     owner_password: Optional[str] = None,
     permissions: Optional[Union[str, Iterable[str]]] = None,
+    docx_flow: bool = False,
+    fonts: Optional[Iterable[Any]] = None,
 ) -> bytes:
     """Renders a template and returns the file's bytes: PDF by default, or an Excel workbook
     (format="xlsx") or CSV text encoded as UTF-8 (format="csv"), laid out like JasperReports'
@@ -191,11 +193,77 @@ def render(
         ("" opens it without asking); `permissions` ("print", "copy", "modify", "annotate",
         "fill", "accessibility", "assemble" or "all", as a list or separated by commas) is
         what readers allow without `owner_password`.
+    docx_flow: in Word, write a document that flows as text (paragraphs, Word headings,
+        lists and tables) instead of a table per page.
+    fonts: TrueType or OpenType fonts for this render, by the family name templates use:
+        dicts {"family": "Inter", "data": bytes or path, "bold": False, "italic": False}.
     """
+    return render_document(
+        template,
+        data,
+        params,
+        locale=locale,
+        resources=resources,
+        resource_dirs=resource_dirs,
+        now=now,
+        format=format,
+        max_pages=max_pages,
+        max_rows=max_rows,
+        timeout=timeout,
+        csv_safe=csv_safe,
+        tagged=tagged,
+        pdfa=pdfa,
+        attachments=attachments,
+        xlsx_numbers=xlsx_numbers,
+        password=password,
+        owner_password=owner_password,
+        permissions=permissions,
+        docx_flow=docx_flow,
+        fonts=fonts,
+    )["bytes"]
+
+
+def _fonts(fonts: Optional[Iterable[Any]]) -> "list[tuple[str, bool, bool, bytes]]":
+    out = []
+    for f in fonts or []:
+        data = f["data"]
+        if not isinstance(data, (bytes, bytearray)):
+            with open(os.fspath(data), "rb") as fh:
+                data = fh.read()
+        out.append((str(f["family"]), bool(f.get("bold", False)), bool(f.get("italic", False)), bytes(data)))
+    return out
+
+
+def render_document(
+    template: Union[PathLike, str],
+    data: Any = None,
+    params: Optional[Mapping[str, Any]] = None,
+    *,
+    locale: str = "en_US",
+    resources: Optional[Mapping[str, Union[bytes, PathLike]]] = None,
+    resource_dirs: Optional[Iterable[PathLike]] = None,
+    now: Optional[_dt.datetime] = None,
+    format: str = "pdf",
+    max_pages: Optional[int] = None,
+    max_rows: Optional[int] = None,
+    timeout: Optional[float] = None,
+    csv_safe: bool = False,
+    tagged: bool = False,
+    pdfa: Optional[str] = None,
+    attachments: Optional[Iterable[Any]] = None,
+    xlsx_numbers: bool = False,
+    password: Optional[str] = None,
+    owner_password: Optional[str] = None,
+    permissions: Optional[Union[str, Iterable[str]]] = None,
+    docx_flow: bool = False,
+    fonts: Optional[Iterable[Any]] = None,
+) -> dict:
+    """Like render(), returning {"bytes": the file, "pages": its pages (slides in
+    PowerPoint), "rows": the rows read} in one call."""
     source, dirs, mem = _prepare(template, resources, resource_dirs)
     spooled = _Spooled(data) if _is_stream(data) else None
     try:
-        return _ferroreport.render(
+        out, pages, rows = _ferroreport.render(
             source,
             _to_json(data if data is not None and spooled is None else []),
             _to_json(dict(params or {})),
@@ -216,12 +284,15 @@ def render(
             owner_password=owner_password,
             permissions=_permissions(permissions),
             max_rows=max_rows,
-        )[0]
+            docx_flow=docx_flow,
+            fonts=_fonts(fonts),
+        )
     except ValueError as e:
         raise FerroreportError(str(e)) from None
     finally:
         if spooled:
             spooled.close()
+    return {"bytes": out, "pages": pages, "rows": rows}
 
 
 def render_to_file(
@@ -247,6 +318,8 @@ def render_to_file(
     password: Optional[str] = None,
     owner_password: Optional[str] = None,
     permissions: Optional[Union[str, Iterable[str]]] = None,
+    docx_flow: bool = False,
+    fonts: Optional[Iterable[Any]] = None,
 ) -> dict:
     """Like render(), writing the file to `output` as it is made: PDF and CSV pages go to
     disk as soon as they are finished, so memory stays flat however long the report is. The
@@ -291,6 +364,8 @@ def render_to_file(
             owner_password=owner_password,
             permissions=_permissions(permissions),
             max_rows=max_rows,
+            docx_flow=docx_flow,
+            fonts=_fonts(fonts),
         )
     except ValueError as e:
         raise FerroreportError(str(e)) from None
