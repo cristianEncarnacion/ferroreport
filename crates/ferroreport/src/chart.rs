@@ -24,6 +24,7 @@ mod bitmap;
 mod category;
 mod jfree;
 mod meter;
+pub mod native;
 mod pie;
 pub(crate) mod theme;
 mod thermometer;
@@ -431,11 +432,46 @@ pub(crate) enum MeterShape {
 fn settings_marker(ds: &DatasetDef) -> Option<(&Arc<serde_json::Value>, Option<&Expr>)> {
     match &ds.increment_when {
         Some(Expr::Method { target, name, args, .. }) if &**name == crate::model::CHART_SETTINGS => match &**target {
-            Expr::Lit(Value::Json(json)) => Some((json, args.first())),
+            // The first argument is the template's `incrementWhenExpression` (a null literal when
+            // it has none), the second the chart's description.
+            Expr::Lit(Value::Json(json)) => Some((json, args.first().filter(|a| !matches!(a, Expr::Lit(Value::Null))))),
             _ => None,
         },
         _ => None,
     }
+}
+
+/// The chart's description (`hyperlinkTooltipExpression`): what it shows, in words.
+pub(crate) fn alt_expr(ch: &ChartElement) -> Option<&Expr> {
+    match &ch.dataset.increment_when {
+        Some(Expr::Method { name, args, .. }) if &**name == crate::model::CHART_SETTINGS => args.get(1),
+        _ => None,
+    }
+}
+
+/// Writes the settings marker: `s`, the `incrementWhenExpression` and the description. Without
+/// settings or description the chart has no marker.
+fn write_marker(ch: &mut ChartElement, s: &Settings, when: Option<Expr>, alt: Option<Expr>) {
+    ch.dataset.increment_when = if *s == Settings::default() && alt.is_none() {
+        when
+    } else {
+        let mut args = vec![when.unwrap_or(Expr::Lit(Value::Null))];
+        args.extend(alt);
+        Some(Expr::Method {
+            target: Box::new(Expr::Lit(Value::Json(Arc::new(s.to_json())))),
+            name: crate::model::CHART_SETTINGS.into(),
+            args,
+            safe: false,
+            property: false,
+        })
+    };
+}
+
+/// Gives `ch` the description `alt` (an expression), keeping its settings.
+pub(crate) fn set_alt(ch: &mut ChartElement, alt: Option<Expr>) {
+    let when = increment_when(&ch.dataset).cloned();
+    let s = settings(ch);
+    write_marker(ch, &s, when, alt);
 }
 
 /// The chart's `incrementWhenExpression`.
@@ -449,17 +485,8 @@ pub(crate) fn increment_when(ds: &DatasetDef) -> Option<&Expr> {
 /// Gives `ch` the settings `s`, in place of those it had.
 pub(crate) fn set_settings(ch: &mut ChartElement, s: Settings) {
     let when = increment_when(&ch.dataset).cloned();
-    ch.dataset.increment_when = if s == Settings::default() {
-        when
-    } else {
-        Some(Expr::Method {
-            target: Box::new(Expr::Lit(Value::Json(Arc::new(s.to_json())))),
-            name: crate::model::CHART_SETTINGS.into(),
-            args: when.into_iter().collect(),
-            safe: false,
-            property: false,
-        })
-    };
+    let alt = alt_expr(ch).cloned();
+    write_marker(ch, &s, when, alt);
 }
 
 /// The settings of `ch` (the defaults for a chart the parser did not make).
@@ -644,6 +671,8 @@ impl DataState {
 /// Texts evaluated when the chart is drawn.
 #[derive(Debug, Clone, Default)]
 pub struct ChartTexts {
+    /// What the chart is, in words (`hyperlinkTooltipExpression`), for screen readers.
+    pub alt: Option<String>,
     pub title: Option<String>,
     pub subtitle: Option<String>,
     pub category_label: Option<String>,
@@ -977,9 +1006,29 @@ fn tick_label(v: f64, unit: f64, pattern: Option<&str>, locale: &Locale) -> Stri
     format_value(&Value::Double(v), Some(&p), locale)
 }
 
-/// Draws a chart in the box `x, y, w, h`.
+/// Draws a chart in the box `x, y, w, h`. The first item says what the chart is
+/// ([`PrintItem::Chart`]): its description and, for the charts Office can draw, its data.
 #[allow(clippy::too_many_arguments)]
 pub fn render(
+    ch: &ChartElement,
+    all: &HashMap<usize, DataState>,
+    texts: &ChartTexts,
+    fonts: &mut FontSet,
+    locale: &Locale,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+) -> Vec<PrintItem> {
+    let mut items = render_items(ch, all, texts, fonts, locale, x, y, w, h);
+    let empty = DataState::default();
+    let data = all.get(&ch.id).unwrap_or(&empty);
+    items.insert(0, PrintItem::Chart(Arc::new(native::meta(ch, data, texts))));
+    items
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_items(
     ch: &ChartElement,
     all: &HashMap<usize, DataState>,
     texts: &ChartTexts,

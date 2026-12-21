@@ -212,7 +212,7 @@ impl<W: std::io::Write> XlsxStream<W> {
         landscape: bool,
         options: XlsxOptions,
     ) -> crate::Result<XlsxStream<W>> {
-        Self::start(workbook_zip(out, 1)?, columns, name, (page_width, page_height, landscape), options, Styles::new(), 1)
+        Self::start(workbook_zip(out)?, columns, name, (page_width, page_height, landscape), options, Styles::new(), 1)
     }
 
     fn start(
@@ -243,7 +243,7 @@ impl<W: std::io::Write> XlsxStream<W> {
             height,
             options,
             styles,
-            pictures: Pictures { anchors: String::new(), media: Vec::new(), names: HashMap::new() },
+            pictures: Pictures { anchors: String::new(), media: Vec::new(), names: HashMap::new(), charts: Vec::new() },
             merges: String::new(),
             rows: String::new(),
             row_no: 0,
@@ -542,6 +542,7 @@ impl<W: std::io::Write> XlsxStream<W> {
             anchors: std::mem::take(&mut self.anchors),
             filter: self.filter_range(),
             formulas: self.formulas,
+            charts: self.chart_paths(),
         };
         write_workbook(&mut self.zip, &self.styles, &[sheet])?;
         self.write_sheet_parts()?;
@@ -552,7 +553,12 @@ impl<W: std::io::Write> XlsxStream<W> {
         self.close_sheet()?;
         self.write_sheet_parts()?;
         let filter = self.filter_range();
-        Ok((self.zip, self.styles, Worksheet { name: self.name, anchors: self.anchors, filter, formulas: self.formulas }))
+        let charts = self.chart_paths();
+        Ok((
+            self.zip,
+            self.styles,
+            Worksheet { name: self.name, anchors: self.anchors, filter, formulas: self.formulas, charts },
+        ))
     }
 
     fn close_sheet(&mut self) -> crate::Result<()> {
@@ -595,6 +601,11 @@ impl<W: std::io::Write> XlsxStream<W> {
         Ok(())
     }
 
+    /// The parts of the sheet's charts.
+    fn chart_paths(&self) -> Vec<String> {
+        (1..=self.pictures.charts.len()).map(|k| crate::ooxml::chart::chart_path("xl", format!("{}_{k}", self.index))).collect()
+    }
+
     fn write_sheet_parts(&mut self) -> crate::Result<()> {
         let zip = &mut self.zip;
         let index = self.index;
@@ -611,8 +622,11 @@ impl<W: std::io::Write> XlsxStream<W> {
         rels.push_str("</Relationships>\n");
         zip.add(&format!("xl/worksheets/_rels/sheet{index}.xml.rels"), rels.as_bytes()).map_err(io)?;
         zip.add(&format!("xl/drawings/drawing{index}.xml"), self.pictures.drawing().as_bytes()).map_err(io)?;
-        zip.add(&format!("xl/drawings/_rels/drawing{index}.xml.rels"), self.pictures.rels(&media_prefix).as_bytes())
+        zip.add(&format!("xl/drawings/_rels/drawing{index}.xml.rels"), self.pictures.rels(&media_prefix, index).as_bytes())
             .map_err(io)?;
+        for (k, chart) in self.pictures.charts.iter().enumerate() {
+            crate::ooxml::chart::write_literal(zip, "xl", format!("{index}_{}", k + 1), chart)?;
+        }
         for (name, bytes) in &self.pictures.media {
             zip.add(&format!("xl/media/{media_prefix}{name}"), bytes).map_err(io)?;
         }
@@ -627,15 +641,8 @@ impl<W: std::io::Write> crate::fill::PageSink for XlsxStream<W> {
 }
 
 /// Worksheets and drawings use matching indexes in the workbook package.
-fn workbook_zip<W: std::io::Write>(out: W, count: usize) -> crate::Result<crate::zip::ZipStream<W>> {
-    let mut types = CONTENT_TYPES.trim_end_matches("</Types>\n").to_owned();
-    for index in 2..=count {
-        let _ = writeln!(types, "  <Override PartName=\"/xl/worksheets/sheet{index}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>");
-        let _ = writeln!(types, "  <Override PartName=\"/xl/drawings/drawing{index}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawing+xml\"/>");
-    }
-    types.push_str("</Types>\n");
+fn workbook_zip<W: std::io::Write>(out: W) -> crate::Result<crate::zip::ZipStream<W>> {
     let mut zip = crate::zip::ZipStream::new(out);
-    zip.add("[Content_Types].xml", types.as_bytes()).map_err(io)?;
     zip.add("_rels/.rels", ROOT_RELS.as_bytes()).map_err(io)?;
     Ok(zip)
 }
@@ -646,6 +653,8 @@ struct Worksheet {
     /// The range of the sheet's autofilter.
     filter: Option<String>,
     formulas: bool,
+    /// The parts of the charts of the sheet.
+    charts: Vec<String>,
 }
 
 fn write_workbook<W: std::io::Write>(
@@ -706,6 +715,15 @@ fn write_workbook<W: std::io::Write>(
     )
     .map_err(io)?;
     zip.add("xl/_rels/workbook.xml.rels", rels.as_bytes()).map_err(io)?;
+    // The content types come last: the charts of every sheet are known by now.
+    let mut types = CONTENT_TYPES.trim_end_matches("</Types>\n").to_owned();
+    for index in 2..=sheets.len() {
+        let _ = writeln!(types, "  <Override PartName=\"/xl/worksheets/sheet{index}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>");
+        let _ = writeln!(types, "  <Override PartName=\"/xl/drawings/drawing{index}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawing+xml\"/>");
+    }
+    types.push_str(&crate::ooxml::chart::content_types(sheets.iter().flat_map(|s| s.charts.iter().map(String::as_str))));
+    types.push_str("</Types>\n");
+    zip.add("[Content_Types].xml", types.as_bytes()).map_err(io)?;
     zip.add("xl/styles.xml", styles.xml().as_bytes()).map_err(io)
 }
 
@@ -868,7 +886,7 @@ fn clip_book_sheet_name(name: &str, max_units: usize) -> &str {
 pub fn write_xlsx(doc: &PrintDocument, fonts: &FontSet, options: &XlsxOptions) -> crate::Result<Vec<u8>> {
     let sheets = book_sheets(doc);
     if !sheets.is_empty() {
-        let mut zip = workbook_zip(Vec::new(), sheets.len())?;
+        let mut zip = workbook_zip(Vec::new())?;
         let mut styles = Styles::new();
         let mut written = Vec::with_capacity(sheets.len());
         let book_links = book_page_links(&sheets);
@@ -1363,6 +1381,8 @@ struct Pictures {
     /// Media files: name and bytes, each image once.
     media: Vec<(String, Vec<u8>)>,
     names: HashMap<usize, String>,
+    /// The native charts of the sheet.
+    charts: Vec<crate::chart::native::NativeChart>,
 }
 
 impl Pictures {
@@ -1387,6 +1407,27 @@ impl Pictures {
         let (bottom, right) = (pad(b.padding.bottom, b.bottom), pad(b.padding.right, b.right));
         let aw = (w - left - right).max(0) as f64;
         let ah = (h - top - bottom).max(0) as f64;
+        // A chart Excel can draw is a native chart over the cells it covers.
+        if let Some(chart) = crate::ooxml::native_chart(e, drawn) {
+            if aw > 0.0 && ah > 0.0 {
+                self.charts.push(chart.clone());
+                let k = self.charts.len();
+                let id = CHART_ID_BASE + k;
+                let descr = crate::ooxml::descr(crate::ooxml::alt_of(e, drawn).as_deref());
+                let emu = |pt: i32| pt * 12700;
+                let _ = write!(
+                    self.anchors,
+                    "<xdr:twoCellAnchor editAs=\"oneCell\">\n<xdr:from><xdr:col>{col}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{row}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:from>\n<xdr:to><xdr:col>{}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>\n<xdr:graphicFrame macro=\"\">\n<xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=\"Chart {k}\"{descr}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>\n<xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm>\n<a:graphic><a:graphicData uri=\"{}\">{}</a:graphicData></a:graphic>\n</xdr:graphicFrame>\n<xdr:clientData/>\n</xdr:twoCellAnchor>\n",
+                    emu(left),
+                    emu(top),
+                    col + cols,
+                    row + rows,
+                    crate::ooxml::chart::CHART_NS,
+                    crate::ooxml::chart::chart_ref(&crate::ooxml::chart_rel_id(k))
+                );
+            }
+            return;
+        }
         let (name, scale, halign, valign, nw, nh) = match &e.shape {
             Shape::Image { data: Some(data), scale, halign, valign } => {
                 let Some(name) = self.media_name(data, page) else { return };
@@ -1458,9 +1499,10 @@ impl Pictures {
         };
         let emu = |pt: i32| pt * 12700;
         let id = self.media.len() * 1000 + self.anchors.len() % 1000 + 1;
+        let descr = crate::ooxml::descr(crate::ooxml::alt_of(e, drawn).as_deref());
         let _ = write!(
             self.anchors,
-            "<xdr:twoCellAnchor editAs=\"oneCell\">\n<xdr:from><xdr:col>{col}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{row}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:from>\n<xdr:to><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:to>\n<xdr:pic>\n<xdr:nvPicPr><xdr:cNvPr id=\"{id}\" name=\"Picture\">\n</xdr:cNvPr><xdr:cNvPicPr/></xdr:nvPicPr>\n<xdr:blipFill>\n<a:blip r:embed=\"{name}\"/><a:srcRect/><a:stretch><a:fillRect l=\"{l}\" t=\"{t}\" r=\"{r}\" b=\"{bt}\"/></a:stretch>\n</xdr:blipFill>\n<xdr:spPr>\n  <a:xfrm rot=\"0\">\n    <a:off x=\"0\" y=\"0\"/>\n    <a:ext cx=\"0\" cy=\"0\"/>  </a:xfrm>\n<a:prstGeom prst=\"rect\"></a:prstGeom>\n</xdr:spPr>\n</xdr:pic>\n<xdr:clientData/>\n</xdr:twoCellAnchor>\n",
+            "<xdr:twoCellAnchor editAs=\"oneCell\">\n<xdr:from><xdr:col>{col}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{row}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:from>\n<xdr:to><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:to>\n<xdr:pic>\n<xdr:nvPicPr><xdr:cNvPr id=\"{id}\" name=\"Picture\"{descr}>\n</xdr:cNvPr><xdr:cNvPicPr/></xdr:nvPicPr>\n<xdr:blipFill>\n<a:blip r:embed=\"{name}\"/><a:srcRect/><a:stretch><a:fillRect l=\"{l}\" t=\"{t}\" r=\"{r}\" b=\"{bt}\"/></a:stretch>\n</xdr:blipFill>\n<xdr:spPr>\n  <a:xfrm rot=\"0\">\n    <a:off x=\"0\" y=\"0\"/>\n    <a:ext cx=\"0\" cy=\"0\"/>  </a:xfrm>\n<a:prstGeom prst=\"rect\"></a:prstGeom>\n</xdr:spPr>\n</xdr:pic>\n<xdr:clientData/>\n</xdr:twoCellAnchor>\n",
             emu(left),
             emu(top),
             col + cols,
@@ -1498,12 +1540,20 @@ impl Pictures {
         )
     }
 
-    fn rels(&self, prefix: &str) -> String {
+    fn rels(&self, prefix: &str, sheet: usize) -> String {
         let mut s = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n");
         for (name, _) in &self.media {
             let _ = writeln!(
                 s,
                 " <Relationship Id=\"{name}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"../media/{prefix}{name}\"/>"
+            );
+        }
+        for k in 1..=self.charts.len() {
+            let _ = writeln!(
+                s,
+                " <Relationship Id=\"{}\" Type=\"{}\" Target=\"../charts/chart{sheet}_{k}.xml\"/>",
+                crate::ooxml::chart_rel_id(k),
+                crate::ooxml::chart::CHART_REL
             );
         }
         s.push_str("</Relationships>\n");
@@ -1513,6 +1563,9 @@ impl Pictures {
 
 /// Pixels per point of the pictures drawn for charts and barcodes.
 const PICTURE_SCALE: f32 = 2.0;
+
+/// Identifiers of charts in a sheet's drawing start here, apart from the pictures'.
+const CHART_ID_BASE: usize = 500_000;
 
 /// Room an image leaves for its border (`ExcelAbstractExporter.getImageBorderCorrection`).
 fn border_correction(pen: Pen) -> i32 {

@@ -69,6 +69,8 @@ enum Link {
 #[derive(Default)]
 struct SlideRels {
     pictures: Vec<String>,
+    /// The native charts of the slide (their numbers in the document, from 1).
+    charts: Vec<usize>,
     links: Vec<Link>,
     /// The speaker notes of the slide, one paragraph each.
     notes: Vec<String>,
@@ -132,6 +134,9 @@ impl<W: std::io::Write> PptxStream<W> {
         for (i, slide) in self.slides.iter().enumerate() {
             let mut rels = String::from(ooxml::RELATIONSHIPS_HEAD);
             ooxml::relationship(&mut rels, "rIdLayout", LAYOUT_REL, "../slideLayouts/slideLayout1.xml", false);
+            for &n in &slide.charts {
+                ooxml::relationship(&mut rels, &ooxml::chart_rel_id(n), ooxml::chart::CHART_REL, &format!("../charts/chart{n}.xml"), false);
+            }
             for name in &slide.pictures {
                 ooxml::relationship(&mut rels, &picture_id(name), ooxml::IMAGE, &format!("../media/{name}"), false);
             }
@@ -238,7 +243,9 @@ impl<W: std::io::Write> PptxStream<W> {
         }
         self.zip.add("ppt/tableStyles.xml", TABLE_STYLES.as_bytes()).map_err(io)?;
 
+        self.media.write_charts(&mut self.zip, "ppt")?;
         let mut types = String::from(CONTENT_TYPES_HEAD);
+        types.push_str(&self.media.chart_types("ppt"));
         for i in 1..=count {
             let _ = write!(
                 types,
@@ -334,6 +341,7 @@ impl<W: std::io::Write> PptxStream<W> {
                 What::Text(t) => self.text(out, node, t),
                 What::Shape(e, children, drawn) => {
                     let click = self.click(node);
+                    let alt = ooxml::alt_of(e, drawn);
                     let area = [e.x, e.y, e.w, e.h];
                     match &e.shape {
                         // Its background, its elements, then its borders over them (as the PDF).
@@ -388,18 +396,21 @@ impl<W: std::io::Write> PptxStream<W> {
                                 drawn.iter().find(|i| matches!(i, PrintItem::Image { .. }))
                             {
                                 if let Some(name) = self.media.image(image) {
-                                    self.picture(out, &name, [*x, *y, *w, *h], *clip, click.as_deref());
+                                    self.picture(out, &name, [*x, *y, *w, *h], *clip, click.as_deref(), alt.as_deref());
                                 }
                             }
                             self.rectangle(out, "Image", area, None, outline(&boxed), 0.0, None);
                             self.borders(out, area, &boxed);
                         }
                         Shape::Picture { .. } => {
-                            // A chart or a barcode: a picture of what the PDF draws there.
+                            // A chart PowerPoint can draw is a native chart; a barcode, or a
+                            // chart of another kind, is a picture of what the PDF draws there.
                             if e.w > 0.0 && e.h > 0.0 {
-                                if let Some(png) = crate::raster::render_png(drawn, fonts, area, PICTURE_SCALE) {
+                                if let Some(chart) = ooxml::native_chart(e, drawn) {
+                                    self.chart_frame(out, chart, area, alt.as_deref());
+                                } else if let Some(png) = crate::raster::render_png(drawn, fonts, area, PICTURE_SCALE) {
                                     let name = self.media.png(png);
-                                    self.picture(out, &name, area, None, click.as_deref());
+                                    self.picture(out, &name, area, None, click.as_deref(), alt.as_deref());
                                 }
                             }
                         }
@@ -517,8 +528,31 @@ impl<W: std::io::Write> PptxStream<W> {
         out.push_str("</p:spPr></p:cxnSp>");
     }
 
+    /// A native chart in `at` (x, y, w, h).
+    fn chart_frame(&mut self, out: &mut String, chart: &crate::chart::native::NativeChart, at: [f32; 4], alt: Option<&str>) {
+        let n = self.media.chart(chart);
+        self.rels.charts.push(n);
+        let id = self.id();
+        let descr = ooxml::descr(alt);
+        let _ = write!(
+            out,
+            "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"{id}\" name=\"Chart {id}\"{descr}/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>"
+        );
+        let _ = write!(
+            out,
+            "<p:xfrm><a:off x=\"{}\" y=\"{}\"/><a:ext cx=\"{}\" cy=\"{}\"/></p:xfrm><a:graphic><a:graphicData uri=\"{}\">{}</a:graphicData></a:graphic></p:graphicFrame>",
+            emu(at[0]),
+            emu(at[1]),
+            emu(at[2]).max(1),
+            emu(at[3]).max(1),
+            ooxml::chart::CHART_NS,
+            ooxml::chart::chart_ref(&ooxml::chart_rel_id(n))
+        );
+    }
+
     /// A picture shown in `at` (x, y, w, h), cut to `clip`.
-    fn picture(&mut self, out: &mut String, name: &str, at: [f32; 4], clip: Option<[f32; 4]>, click: Option<&str>) {
+    #[allow(clippy::too_many_arguments)]
+    fn picture(&mut self, out: &mut String, name: &str, at: [f32; 4], clip: Option<[f32; 4]>, click: Option<&str>, alt: Option<&str>) {
         let [x, y, w, h] = at;
         if w <= 0.0 || h <= 0.0 {
             return;
@@ -541,7 +575,8 @@ impl<W: std::io::Write> PptxStream<W> {
             self.rels.pictures.push(name.to_string());
         }
         let id = self.id();
-        let _ = write!(out, "<p:pic><p:nvPicPr><p:cNvPr id=\"{id}\" name=\"Picture {id}\">");
+        let descr = ooxml::descr(alt);
+        let _ = write!(out, "<p:pic><p:nvPicPr><p:cNvPr id=\"{id}\" name=\"Picture {id}\"{descr}>");
         if let Some(c) = click {
             out.push_str(c);
         }
@@ -1109,7 +1144,7 @@ mod tests {
         assert!(!part(&parts, "ppt/presentation.xml").contains("sldIdLst"));
     }
 
-    /// Images, charts and barcodes are pictures, each image stored once.
+    /// Images and barcodes are pictures, each image stored once; charts are native.
     #[test]
     fn images_charts_and_barcodes_are_pictures() {
         let (parts, pages) = render("15-images", None);
@@ -1129,8 +1164,10 @@ mod tests {
         // A clipped image shows the part of the picture that fits.
         assert!(slide.contains("<a:srcRect "));
 
+        // Charts PowerPoint can draw are native charts (6 in the sample, with the slides' titles).
         let (parts, _) = render("24-charts", None);
-        assert!(part(&parts, "ppt/slides/slide2.xml").matches("<p:pic>").count() >= 6);
+        assert!(part(&parts, "ppt/slides/slide2.xml").matches("<p:graphicFrame>").count() >= 6);
+        assert!(parts.iter().any(|(n, _)| n == "ppt/charts/chart6.xml"));
         let (parts, _) = render("18-barcodes", None);
         assert!(part(&parts, "ppt/slides/slide1.xml").matches("<p:pic>").count() >= 9);
     }

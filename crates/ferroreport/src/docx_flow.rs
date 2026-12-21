@@ -20,7 +20,7 @@
 //!
 //! @author Cristian Encarnacion
 
-use crate::docx::{border, drawing, fit, hex, rel_id, run_props, twips, MAX_PAGE_TWIPS, PICTURE_SCALE};
+use crate::docx::{border, chart_drawing, drawing, fit, hex, rel_id, run_props, twips, MAX_PAGE_TWIPS, PICTURE_SCALE};
 use crate::fonts::FontSet;
 use crate::grid::{self, Node, What};
 use crate::model::{HAlign, Pen, VAlign};
@@ -159,6 +159,14 @@ impl<W: std::io::Write> FlowStream<W> {
                 rel_id(name)
             );
         }
+        for n in 1..=self.media.charts.len() {
+            let _ = writeln!(
+                rels,
+                " <Relationship Id=\"{}\" Type=\"{}\" Target=\"charts/chart{n}.xml\"/>",
+                crate::ooxml::chart_rel_id(n),
+                crate::ooxml::chart::CHART_REL
+            );
+        }
         rels.push_str("</Relationships>\n");
         self.zip.add("word/_rels/document.xml.rels", rels.as_bytes()).map_err(io)?;
         for (name, bytes) in std::mem::take(&mut self.media.pending) {
@@ -168,7 +176,9 @@ impl<W: std::io::Write> FlowStream<W> {
         self.zip.add("word/numbering.xml", numbering(&self.lists).as_bytes()).map_err(io)?;
         let settings = if self.toc { SETTINGS.replace("{update}", UPDATE_FIELDS) } else { SETTINGS.replace("{update}", "") };
         self.zip.add("word/settings.xml", settings.as_bytes()).map_err(io)?;
-        self.zip.add("[Content_Types].xml", CONTENT_TYPES.as_bytes()).map_err(io)?;
+        self.media.write_charts(&mut self.zip, "word")?;
+        let types = CONTENT_TYPES.replace("</Types>", &format!("{}</Types>", self.media.chart_types("word")));
+        self.zip.add("[Content_Types].xml", types.as_bytes()).map_err(io)?;
         self.zip.add("_rels/.rels", crate::ooxml::root_rels("word/document.xml").as_bytes()).map_err(io)?;
         self.zip.add("docProps/core.xml", crate::ooxml::core_xml(&self.title).as_bytes()).map_err(io)?;
         self.zip.add("docProps/app.xml", crate::ooxml::APP.as_bytes()).map_err(io)?;
@@ -246,6 +256,21 @@ impl<W: std::io::Write> FlowStream<W> {
     fn picture(&mut self, out: &mut String, node: &Node<'_>, fonts: &FontSet, left: f32) {
         let What::Shape(e, _, drawn) = &node.what else { return };
         let (w, h) = (e.w, e.h);
+        let alt = crate::ooxml::alt_of(e, drawn);
+        if let Some(chart) = crate::ooxml::native_chart(e, drawn).filter(|_| w > 0.0 && h > 0.0) {
+            let n = self.media.chart(chart);
+            self.close_table(out);
+            self.list = None;
+            let before = self.space_before(e.y, e.y + e.h);
+            out.push_str("  <w:p><w:pPr>");
+            let _ = write!(out, "<w:pStyle w:val=\"{NORMAL_STYLE}\"/><w:spacing w:before=\"{}\" w:after=\"0\"/>", twips(before));
+            indent(out, e.x - left, 0);
+            out.push_str("</w:pPr><w:r>");
+            self.drawings += 1;
+            chart_drawing(out, n, self.drawings, w, h, alt.as_deref());
+            out.push_str("</w:r></w:p>\n");
+            return;
+        }
         let picture = match &e.shape {
             Shape::Image { data: Some(data), .. } => self.media.image(data).map(|n| (n, fit(data, &e.shape, w, h))),
             Shape::Picture { .. } if w > 0.0 && h > 0.0 => {
@@ -265,7 +290,7 @@ impl<W: std::io::Write> FlowStream<W> {
         }
         out.push_str("</w:pPr><w:r>");
         self.drawings += 1;
-        drawing(out, &name, self.drawings, pw, ph);
+        drawing(out, &name, self.drawings, pw, ph, alt.as_deref());
         out.push_str("</w:r></w:p>\n");
     }
 

@@ -2078,6 +2078,9 @@ fn v7_chart(e: &Node) -> Node {
         .cloned()
         .collect();
     let mut chart_children = vec![node("reportElement", geometry, element_children)];
+    if let Some(t) = e.child("hyperlinkTooltipExpression") {
+        chart_children.push(t.clone());
+    }
     if let Some(b) = e.child("box") {
         chart_children.push(b.clone());
     }
@@ -2711,6 +2714,17 @@ impl Parser {
             boxed,
         };
         crate::chart::set_settings(&mut element, settings);
+        // What the chart shows, in words: `hyperlinkTooltipExpression` of the chart (its
+        // `<chart>` in JRXML 6, the element in JRXML 7).
+        let alt = match chart {
+            Some(c) => self.child_expr(c, &["hyperlinkTooltipExpression"])?,
+            None => None,
+        };
+        let alt = match alt {
+            Some(a) => Some(a),
+            None => self.child_expr(n, &["hyperlinkTooltipExpression"])?,
+        };
+        crate::chart::set_alt(&mut element, alt);
         Ok(element)
     }
 

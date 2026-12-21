@@ -6,8 +6,12 @@ use crate::xlsx::escape;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+pub(crate) mod chart;
+
 #[cfg(test)]
 pub(crate) mod structure;
+#[cfg(test)]
+mod chart_tests;
 #[cfg(test)]
 mod tests;
 
@@ -50,6 +54,8 @@ pub(crate) struct Media {
     pub pending: Vec<(String, Vec<u8>)>,
     /// Pictures of images already made, by image identifier.
     by_image: HashMap<usize, String>,
+    /// The native charts of the document, in order (the first is chart 1).
+    pub charts: Vec<crate::chart::native::NativeChart>,
 }
 
 impl Media {
@@ -83,5 +89,60 @@ impl Media {
     /// A PNG drawn for the document (a chart, a barcode).
     pub fn png(&mut self, bytes: Vec<u8>) -> String {
         self.push("png", bytes)
+    }
+}
+
+impl Media {
+    /// A native chart of the document: its number, from 1.
+    pub fn chart(&mut self, chart: &crate::chart::native::NativeChart) -> usize {
+        self.charts.push(chart.clone());
+        self.charts.len()
+    }
+
+    /// Writes the charts of the document under `dir` (`word`, `ppt`).
+    pub fn write_charts<W: std::io::Write>(&mut self, zip: &mut crate::zip::ZipStream<W>, dir: &str) -> crate::Result<()> {
+        for (i, c) in self.charts.iter().enumerate() {
+            chart::write_parts(zip, dir, i + 1, c)?;
+        }
+        Ok(())
+    }
+
+    /// The content types of the charts of the document under `dir`.
+    pub fn chart_types(&self, dir: &str) -> String {
+        let paths: Vec<String> = (1..=self.charts.len()).map(|n| chart::chart_path(dir, n)).collect();
+        chart::content_types(paths.iter().map(String::as_str))
+    }
+}
+
+/// The relationship id of chart `n` in a document.
+pub(crate) fn chart_rel_id(n: usize) -> String {
+    format!("rIdChart{n}")
+}
+
+/// The alternative text of a picture or chart, as an attribute (`descr="..."`), empty when none.
+pub(crate) fn descr(alt: Option<&str>) -> String {
+    match alt.map(str::trim).filter(|a| !a.is_empty()) {
+        Some(a) => format!(" descr=\"{}\"", escape(a)),
+        None => String::new(),
+    }
+}
+
+/// What a picture says in words: its element's description, else the chart's own.
+pub(crate) fn alt_of(e: &crate::print::ElementInfo, drawn: &[crate::print::PrintItem]) -> Option<String> {
+    e.alt
+        .clone()
+        .or_else(|| crate::chart::native::find(drawn).and_then(|m| m.description().map(str::to_string)))
+}
+
+/// The data of the chart a picture element draws, when Office can draw it natively.
+pub(crate) fn native_chart<'a>(
+    e: &crate::print::ElementInfo,
+    drawn: &'a [crate::print::PrintItem],
+) -> Option<&'a crate::chart::native::NativeChart> {
+    match e.shape {
+        crate::print::Shape::Picture { symbol: None } => {
+            crate::chart::native::find(drawn).and_then(|m| m.native.as_ref())
+        }
+        _ => None,
     }
 }

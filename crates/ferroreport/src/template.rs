@@ -1184,6 +1184,13 @@ fn desugar(item: &Item, parent: &str, parent_kind: Option<&str>) -> Result<Node>
                     e.text = java_string(v);
                     extra.push(e);
                 }
+                // A chart's title and subtitle as plain text: `title="Sales by month"` is the
+                // `titleExpression` of that literal (the expressions of the long form still work).
+                (true, "title" | "subtitle") if kind.as_deref() == Some("chart") => {
+                    let mut e = Node { name: format!("{k}Expression"), ..Default::default() };
+                    e.text = java_string(v);
+                    extra.push(e);
+                }
                 (_, "class") => out.attrs.push(("class".into(), long_class(v))),
                 _ => out.attrs.push((k.clone(), v.clone())),
             },

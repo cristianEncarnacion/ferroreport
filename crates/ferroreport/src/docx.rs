@@ -93,6 +93,14 @@ impl<W: std::io::Write> DocxStream<W> {
                 rel_id(name)
             );
         }
+        for n in 1..=self.media.charts.len() {
+            let _ = writeln!(
+                rels,
+                " <Relationship Id=\"{}\" Type=\"{}\" Target=\"charts/chart{n}.xml\"/>",
+                crate::ooxml::chart_rel_id(n),
+                crate::ooxml::chart::CHART_REL
+            );
+        }
         rels.push_str("</Relationships>\n");
         self.zip.add("word/_rels/document.xml.rels", rels.as_bytes()).map_err(io)?;
         for (name, bytes) in std::mem::take(&mut self.media.pending) {
@@ -100,7 +108,9 @@ impl<W: std::io::Write> DocxStream<W> {
         }
         self.zip.add("word/styles.xml", STYLES.as_bytes()).map_err(io)?;
         self.zip.add("word/settings.xml", SETTINGS.as_bytes()).map_err(io)?;
-        self.zip.add("[Content_Types].xml", CONTENT_TYPES.as_bytes()).map_err(io)?;
+        self.media.write_charts(&mut self.zip, "word")?;
+        let types = CONTENT_TYPES.replace("</Types>", &format!("{}</Types>", self.media.chart_types("word")));
+        self.zip.add("[Content_Types].xml", types.as_bytes()).map_err(io)?;
         self.zip.add("_rels/.rels", crate::ooxml::root_rels("word/document.xml").as_bytes()).map_err(io)?;
         self.zip.add("docProps/core.xml", crate::ooxml::core_xml(&self.title).as_bytes()).map_err(io)?;
         self.zip.add("docProps/app.xml", crate::ooxml::APP.as_bytes()).map_err(io)?;
@@ -246,6 +256,17 @@ impl<W: std::io::Write> DocxStream<W> {
                     HAlign::Right => "<w:jc w:val=\"right\"/>",
                     _ => "",
                 };
+                let alt = crate::ooxml::alt_of(e, drawn);
+                // A chart Word can draw is a native chart; any other picture is an image.
+                let native = crate::ooxml::native_chart(e, drawn).filter(|_| w > 0.0 && h > 0.0);
+                if let Some(chart) = native {
+                    let n = self.media.chart(chart);
+                    let _ = write!(out, "<w:p><w:pPr><w:pStyle w:val=\"Base\"/>{jc}</w:pPr><w:r>");
+                    self.drawings += 1;
+                    chart_drawing(out, n, self.drawings, e.w, e.h, alt.as_deref());
+                    out.push_str("</w:r></w:p>");
+                    return;
+                }
                 let picture = match &e.shape {
                     Shape::Image { data: Some(data), .. } => self.media.image(data).map(|n| (n, fit(data, &e.shape, w, h))),
                     Shape::Picture { .. } if w > 0.0 && h > 0.0 => {
@@ -258,7 +279,7 @@ impl<W: std::io::Write> DocxStream<W> {
                     Some((name, (pw, ph))) => {
                         let _ = write!(out, "<w:p><w:pPr><w:pStyle w:val=\"Base\"/>{jc}</w:pPr><w:r>");
                         self.drawings += 1;
-                        drawing(out, &name, self.drawings, pw, ph);
+                        drawing(out, &name, self.drawings, pw, ph, alt.as_deref());
                         out.push_str("</w:r></w:p>");
                     }
                     None => empty_paragraph(out),
@@ -577,12 +598,25 @@ pub(crate) fn fit(data: &ImageData, shape: &Shape, w: f32, h: f32) -> (f32, f32)
     }
 }
 
-pub(crate) fn drawing(out: &mut String, name: &str, id: usize, w: f32, h: f32) {
+pub(crate) fn drawing(out: &mut String, name: &str, id: usize, w: f32, h: f32, alt: Option<&str>) {
+    let descr = crate::ooxml::descr(alt);
     let (cx, cy) = (((w * 12700.0).round() as i64).max(1), ((h * 12700.0).round() as i64).max(1));
     let rid = rel_id(name);
     let _ = write!(
         out,
-        "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{id}\" name=\"Picture {id}\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{id}\" name=\"{name}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"{rid}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>"
+        "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{id}\" name=\"Picture {id}\"{descr}/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"{id}\" name=\"{name}\"{descr}/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"{rid}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>"
+    );
+}
+
+/// A native chart (number `n`, from 1, among the document's charts) placed in the text.
+pub(crate) fn chart_drawing(out: &mut String, n: usize, id: usize, w: f32, h: f32, alt: Option<&str>) {
+    let descr = crate::ooxml::descr(alt);
+    let (cx, cy) = (((w * 12700.0).round() as i64).max(1), ((h * 12700.0).round() as i64).max(1));
+    let chart = crate::ooxml::chart::chart_ref(&crate::ooxml::chart_rel_id(n));
+    let _ = write!(
+        out,
+        "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/><wp:docPr id=\"{id}\" name=\"Chart {id}\"{descr}/><wp:cNvGraphicFramePr/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"{}\">{chart}</a:graphicData></a:graphic></wp:inline></w:drawing>",
+        crate::ooxml::chart::CHART_NS
     );
 }
 

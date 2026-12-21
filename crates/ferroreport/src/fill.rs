@@ -420,7 +420,7 @@ pub struct FillStats {
 fn may_touch(item: &PrintItem, b: [f32; 4]) -> bool {
     let hit = |x: f32, y: f32, w: f32, h: f32| x < b[2] && x + w > b[0] && y < b[3] && y + h > b[1];
     match item {
-        PrintItem::Element(_) | PrintItem::Link(_) => false,
+        PrintItem::Element(_) | PrintItem::Link(_) | PrintItem::Chart(_) => false,
         PrintItem::Cell(info, _) => hit(info.x, info.y, info.w, info.h),
         PrintItem::Group(items) | PrintItem::Paragraphs(_, items) => items.iter().any(|i| may_touch(i, b)),
         PrintItem::Rect { x, y, w, h, fill, stroke, .. } => match (fill, stroke) {
@@ -620,6 +620,7 @@ pub(crate) fn translate(item: &mut PrintItem, dx: f32, dy: f32) {
                 translate(i, dx, dy);
             }
         }
+        PrintItem::Chart(_) => {}
         PrintItem::Element(info) => {
             let info = Arc::make_mut(info);
             info.x += dx;
@@ -767,6 +768,7 @@ fn chart_texts(ch: &crate::chart::ChartElement, scope: &dyn Scope, env: &EvalEnv
         None => (None, Vec::new()),
     };
     Ok(crate::chart::ChartTexts {
+        alt: s(&crate::chart::alt_expr(ch).cloned())?,
         title: s(&ch.title)?,
         subtitle: s(&ch.subtitle)?,
         category_label: s(&ch.category_axis_label)?,

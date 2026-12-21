@@ -6,6 +6,31 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
 
 ## Unreleased
 
+## 1.11.0
+
+Native charts in Word, PowerPoint and Excel, alternative text on every picture, and charts
+that describe themselves in tagged PDFs.
+
+- **Native Office charts.** Bar, stacked bar (vertical and horizontal), line, area, stacked area
+  and pie charts (3D ones as their flat form) are written as Office charts, not as pictures
+  (`c:chartSpace` parts with their relationships and content types): in Word (fixed and
+  `--docx-flow`) and PowerPoint they carry the workbook with their data, so *Edit Data* works; in
+  Excel the data is inside the chart. Colors, legend, axis titles, range limits and the value
+  format follow the template. Other charts (XY, meter, thermometer, Gantt, multiple axis) and
+  barcodes stay pictures. The PDF is unchanged: charts stay vector.
+- **Alternative text.** Images, charts and barcodes get `descr` (`wp:docPr` and `pic:cNvPr` in
+  Word, `p:cNvPr` in PowerPoint, `xdr:cNvPr` in Excel) from the element's `hyperlinkTooltipExpression`
+  (`alt="..."` in `.ferro` templates); a chart without one is described by its title.
+- **Charts in tagged PDFs** are described by their `alt` (`hyperlinkTooltipExpression` of the
+  chart), else by their title, instead of the fixed `/Alt (Chart)`; one with neither keeps it.
+- **`.ferro` charts**: `title="..."` and `subtitle="..."` are the literal text of the chart's
+  `titleExpression` and `subtitleExpression`; `alt="..."` describes the chart.
+- Library: `PrintItem::Chart` (the first item of a chart's items) carries a chart's description and
+  data (`chart::native::ChartMeta`); `chart::ChartTexts` has an `alt`. Items that draw nothing,
+  as `Element` and `Link`, so exporters that ignore it keep working.
+- In XLSX, `[Content_Types].xml` is now the last part of the package (the charts of every sheet
+  have to be known to write it).
+
 ## 1.10.0
 
 Word documents that flow as text, PowerPoint speaker notes, native tables and themes, Excel

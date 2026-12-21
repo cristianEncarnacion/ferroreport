@@ -442,7 +442,13 @@ fn flatten<'a>(items: &'a [PrintItem], tagged: bool, out: &mut Vec<Draw<'a>>) {
                     _ => None,
                 };
                 if let Some(what) = picture {
-                    let alt = info.alt.clone().unwrap_or_else(|| what.to_string());
+                    // A chart is described by its description, else its title.
+                    let said = items.get(i + 1..(i + 1 + info.len).min(items.len())).and_then(crate::chart::native::find);
+                    let alt = info
+                        .alt
+                        .clone()
+                        .or_else(|| said.and_then(|m| m.description().map(str::to_string)))
+                        .unwrap_or_else(|| what.to_string());
                     out.push(Draw::Begin(Mark { role: Role::Figure, alt: Some(alt) }));
                     open.push((i + info.len, true));
                 } else if let Some(tag) = info.tag.filter(|t| !matches!(t, crate::model::Tag::Heading(_))) {
@@ -1241,7 +1247,7 @@ impl<W: std::io::Write> PdfStream<W> {
                     continue;
                 }
                 Draw::Item(item) => {
-                    if tagged && !inside && !decoration && !matches!(item, PrintItem::Element(_)) {
+                    if tagged && !inside && !decoration && !matches!(item, PrintItem::Element(_) | PrintItem::Chart(_)) {
                         c.begin_marked_content(Name(b"Artifact"));
                         decoration = true;
                         decoration_depth = depth;
@@ -1311,6 +1317,7 @@ impl<W: std::io::Write> PdfStream<W> {
                 | PrintItem::Transform(..)
                 | PrintItem::Cell(..)
                 | PrintItem::Link(_)
+                | PrintItem::Chart(_)
                 | PrintItem::Element(_) => {}
                 PrintItem::Path { ops, fill, stroke, dash } => {
                     // A path that neither fills nor strokes clips what follows it (up to the

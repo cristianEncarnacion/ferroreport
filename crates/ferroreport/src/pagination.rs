@@ -56,6 +56,7 @@ fn extent(item: &PrintItem) -> Option<(f32, f32)> {
         PrintItem::Cell(info, _) => Some((info.y, info.y + info.h)),
         PrintItem::Element(info) => Some((info.y, info.y + info.h)),
         PrintItem::Link(info) => Some((info.y, info.y + info.h)),
+        PrintItem::Chart(_) => None,
         PrintItem::Rect { y, h, .. } | PrintItem::Ellipse { y, h, .. } | PrintItem::Image { y, h, .. } => Some((*y, y + h)),
         PrintItem::Line { y1, y2, .. } => Some((y1.min(*y2), y1.max(*y2))),
         PrintItem::Shapes { y, .. } => Some((*y, *y)),

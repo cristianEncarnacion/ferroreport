@@ -219,7 +219,7 @@ impl Pages {
     fn items(&mut self, items: &[PrintItem], fonts: &FontSet, out: &mut String) -> Result<()> {
         for item in items {
             match item {
-                PrintItem::Element(_) => {}
+                PrintItem::Element(_) | PrintItem::Chart(_) => {}
                 PrintItem::Link(link) => self.link(link),
                 PrintItem::Cell(_, inner) => self.items(std::slice::from_ref(inner), fonts, out)?,
                 PrintItem::Group(inner) | PrintItem::Paragraphs(_, inner) => self.items(inner, fonts, out)?,

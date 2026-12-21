@@ -28,6 +28,7 @@ const ROOTS: &[(&str, &str)] = &[
     ("spreadsheetml.sheet.main+xml", "workbook"),
     ("spreadsheetml.worksheet+xml", "worksheet"),
     ("spreadsheetml.styles+xml", "styleSheet"),
+    ("drawingml.chart+xml", "c:chartSpace"),
 ];
 
 /// The order of the children of elements whose schema is a sequence (those ferroreport writes).
