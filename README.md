@@ -379,6 +379,10 @@ text boxes and shapes, unless the template asks for native tables (below).
 
 - `ferroreport.export.pptx.notes="true"` on a text puts it in the speaker notes of its slide
   instead of on the slide.
+- `ferroreport.export.charts.native="true"` on the report writes bar, stacked bar, line, area,
+  stacked area and pie charts as native Office charts in Word, PowerPoint and Excel (editable,
+  with their data) instead of pictures; other charts stay pictures. In a `.ferro` template:
+  `property ferroreport.export.charts.native true` under `report`.
 - `ferroreport.export.pptx.tables="true"` on the report writes runs of two or more rows of
   texts with the same columns (a table, a crosstab, a column header over its detail rows) as a
   native PowerPoint table, with each cell's fonts, colors, padding, borders and background.

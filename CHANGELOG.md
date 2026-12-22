@@ -8,26 +8,29 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
 
 ## 1.11.0
 
-Native charts in Word, PowerPoint and Excel, alternative text on every picture, and charts
-that describe themselves in tagged PDFs.
+Native Office charts (opt-in), alternative text on pictures, and charts that describe
+themselves in tagged PDFs. Charts stay pictures in Word, PowerPoint and Excel unless the
+template asks otherwise, as JasperReports exports them, and no public Rust type or signature
+changes.
 
-- **Native Office charts.** Bar, stacked bar (vertical and horizontal), line, area, stacked area
-  and pie charts (3D ones as their flat form) are written as Office charts, not as pictures
-  (`c:chartSpace` parts with their relationships and content types): in Word (fixed and
-  `--docx-flow`) and PowerPoint they carry the workbook with their data, so *Edit Data* works; in
-  Excel the data is inside the chart. Colors, legend, axis titles, range limits and the value
-  format follow the template. Other charts (XY, meter, thermometer, Gantt, multiple axis) and
-  barcodes stay pictures. The PDF is unchanged: charts stay vector.
-- **Alternative text.** Images, charts and barcodes get `descr` (`wp:docPr` and `pic:cNvPr` in
-  Word, `p:cNvPr` in PowerPoint, `xdr:cNvPr` in Excel) from the element's `hyperlinkTooltipExpression`
-  (`alt="..."` in `.ferro` templates); a chart without one is described by its title.
-- **Charts in tagged PDFs** are described by their `alt` (`hyperlinkTooltipExpression` of the
-  chart), else by their title, instead of the fixed `/Alt (Chart)`; one with neither keeps it.
+- **Native Office charts, opt-in**: the report property `ferroreport.export.charts.native="true"`
+  (in a `.ferro` template, `property ferroreport.export.charts.native true` under `report`) writes
+  bar, stacked bar (vertical and horizontal), line, area, stacked area and pie charts (3D ones as
+  their flat form) as Office charts (`c:chartSpace` parts) in Word (fixed and `--docx-flow`),
+  PowerPoint and Excel. Word and PowerPoint carry the workbook with the data (*Edit Data* works);
+  in Excel the data is inside the chart. Title, subtitle, series colors, title and legend colors,
+  legend, axis titles, range limits, background colors and the value format (as an Excel number
+  format) follow the template. Charts of other kinds (XY, meter, thermometer, Gantt, multiple
+  axis), charts with a chart theme, a pie or legend label format or a legend background, and
+  barcodes stay pictures. The PDF is unchanged.
+- **Alternative text** (on by default): images, charts and barcodes get `descr` (`wp:docPr` and
+  `pic:cNvPr` in Word, `p:cNvPr` in PowerPoint, `xdr:cNvPr` in Excel) from the element's
+  `hyperlinkTooltipExpression` (`alt="..."` in `.ferro`); a chart without one is described by its
+  title. This adds an attribute to existing pictures; nothing else about them changes.
+- **Charts in tagged PDFs** are described by their `hyperlinkTooltipExpression`, else their title,
+  instead of the fixed `/Alt (Chart)`; one with neither keeps it.
 - **`.ferro` charts**: `title="..."` and `subtitle="..."` are the literal text of the chart's
   `titleExpression` and `subtitleExpression`; `alt="..."` describes the chart.
-- Library: `PrintItem::Chart` (the first item of a chart's items) carries a chart's description and
-  data (`chart::native::ChartMeta`); `chart::ChartTexts` has an `alt`. Items that draw nothing,
-  as `Element` and `Link`, so exporters that ignore it keep working.
 - In XLSX, `[Content_Types].xml` is now the last part of the package (the charts of every sheet
   have to be known to write it).
 
