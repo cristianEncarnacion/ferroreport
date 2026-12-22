@@ -135,7 +135,13 @@ impl<W: std::io::Write> PptxStream<W> {
             let mut rels = String::from(ooxml::RELATIONSHIPS_HEAD);
             ooxml::relationship(&mut rels, "rIdLayout", LAYOUT_REL, "../slideLayouts/slideLayout1.xml", false);
             for &n in &slide.charts {
-                ooxml::relationship(&mut rels, &ooxml::chart_rel_id(n), ooxml::chart::CHART_REL, &format!("../charts/chart{n}.xml"), false);
+                ooxml::relationship(
+                    &mut rels,
+                    &ooxml::chart_rel_id(n),
+                    ooxml::chart::CHART_REL,
+                    &format!("../charts/chart{n}.xml"),
+                    false,
+                );
             }
             for name in &slide.pictures {
                 ooxml::relationship(&mut rels, &picture_id(name), ooxml::IMAGE, &format!("../media/{name}"), false);
@@ -529,7 +535,14 @@ impl<W: std::io::Write> PptxStream<W> {
     }
 
     /// A native chart in `at` (x, y, w, h).
-    fn chart_frame(&mut self, out: &mut String, chart: &crate::chart::native::NativeChart, at: [f32; 4], alt: Option<&str>, click: Option<&str>) {
+    fn chart_frame(
+        &mut self,
+        out: &mut String,
+        chart: &crate::chart::native::NativeChart,
+        at: [f32; 4],
+        alt: Option<&str>,
+        click: Option<&str>,
+    ) {
         let n = self.media.chart(chart);
         self.rels.charts.push(n);
         let id = self.id();
@@ -553,7 +566,15 @@ impl<W: std::io::Write> PptxStream<W> {
 
     /// A picture shown in `at` (x, y, w, h), cut to `clip`.
     #[allow(clippy::too_many_arguments)]
-    fn picture(&mut self, out: &mut String, name: &str, at: [f32; 4], clip: Option<[f32; 4]>, click: Option<&str>, alt: Option<&str>) {
+    fn picture(
+        &mut self,
+        out: &mut String,
+        name: &str,
+        at: [f32; 4],
+        clip: Option<[f32; 4]>,
+        click: Option<&str>,
+        alt: Option<&str>,
+    ) {
         let [x, y, w, h] = at;
         if w <= 0.0 || h <= 0.0 {
             return;

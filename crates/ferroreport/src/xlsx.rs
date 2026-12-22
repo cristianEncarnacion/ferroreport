@@ -191,7 +191,11 @@ pub(crate) fn excel_name(anchor: &str) -> String {
 pub(crate) fn links(items: &[PrintItem], out: &mut Vec<std::sync::Arc<crate::print::LinkInfo>>) {
     for item in items {
         match item {
-            PrintItem::Link(l) if !crate::print::is_page_size(l) && !crate::chart::native::is_marker(l) && (l.target.is_some() || l.anchor.is_some()) => {
+            PrintItem::Link(l)
+                if !crate::print::is_page_size(l)
+                    && !crate::chart::native::is_marker(l)
+                    && (l.target.is_some() || l.anchor.is_some()) =>
+            {
                 out.push(l.clone())
             }
             PrintItem::Group(inner) | PrintItem::Paragraphs(_, inner) => links(inner, out),
@@ -554,11 +558,7 @@ impl<W: std::io::Write> XlsxStream<W> {
         self.write_sheet_parts()?;
         let filter = self.filter_range();
         let charts = self.chart_paths();
-        Ok((
-            self.zip,
-            self.styles,
-            Worksheet { name: self.name, anchors: self.anchors, filter, formulas: self.formulas, charts },
-        ))
+        Ok((self.zip, self.styles, Worksheet { name: self.name, anchors: self.anchors, filter, formulas: self.formulas, charts }))
     }
 
     fn close_sheet(&mut self) -> crate::Result<()> {

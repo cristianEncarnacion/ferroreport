@@ -2983,7 +2983,18 @@ fn layout_elements(le: &mut LayoutEnv, original: &[Element], design_h: f32, avai
                         None => {
                             let texts = chart_texts(ch, le.scope, le.env)?;
                             let alt = chart_alt(ch, le.scope, le.env)?;
-                            crate::chart::render_described(ch, le.charts, &texts, alt.as_deref(), le.fonts, le.env.locale, x, y, w, h)
+                            crate::chart::render_described(
+                                ch,
+                                le.charts,
+                                &texts,
+                                alt.as_deref(),
+                                le.fonts,
+                                le.env.locale,
+                                x,
+                                y,
+                                w,
+                                h,
+                            )
                         }
                     };
                     out.items.push(Laid { item: PrintItem::Group(items), deferred: None });

@@ -53,7 +53,12 @@ pub(crate) fn chart_path(dir: &str, n: impl std::fmt::Display) -> String {
 }
 
 /// Writes chart `n` (from 1) and what it needs under `dir`.
-pub(crate) fn write_parts<W: std::io::Write>(zip: &mut ZipStream<W>, dir: &str, n: impl std::fmt::Display, c: &NativeChart) -> crate::Result<()> {
+pub(crate) fn write_parts<W: std::io::Write>(
+    zip: &mut ZipStream<W>,
+    dir: &str,
+    n: impl std::fmt::Display,
+    c: &NativeChart,
+) -> crate::Result<()> {
     zip.add(&chart_path(dir, &n), chart_xml(c, Data::Workbook).as_bytes()).map_err(io)?;
     let mut rels = String::from(super::RELATIONSHIPS_HEAD);
     super::relationship(&mut rels, "rId1", PACKAGE_REL, &format!("../embeddings/Microsoft_Excel_Sheet{n}.xlsx"), false);
@@ -141,11 +146,7 @@ fn series_xml(out: &mut String, c: &NativeChart, i: usize, s: &NativeSeries, dat
         }
         NativeKind::Line => {
             if c.show_lines {
-                let _ = write!(
-                    out,
-                    "<c:spPr><a:ln w=\"22225\" cap=\"rnd\">{}<a:round/></a:ln></c:spPr>",
-                    fill(s.color)
-                );
+                let _ = write!(out, "<c:spPr><a:ln w=\"22225\" cap=\"rnd\">{}<a:round/></a:ln></c:spPr>", fill(s.color));
             } else {
                 out.push_str("<c:spPr><a:ln w=\"22225\"><a:noFill/></a:ln></c:spPr>");
             }
@@ -244,7 +245,11 @@ pub(crate) fn chart_xml(c: &NativeChart, data: Data) -> String {
             for (i, s) in c.series.iter().enumerate() {
                 series_xml(&mut out, c, i, s, data);
             }
-            let _ = write!(out, "<c:gapWidth val=\"150\"/>{}{axes}</c:barChart>", if stacked { "<c:overlap val=\"100\"/>" } else { "" });
+            let _ = write!(
+                out,
+                "<c:gapWidth val=\"150\"/>{}{axes}</c:barChart>",
+                if stacked { "<c:overlap val=\"100\"/>" } else { "" }
+            );
         }
         NativeKind::Line => {
             out.push_str("<c:lineChart><c:grouping val=\"standard\"/><c:varyColors val=\"0\"/>");
@@ -326,7 +331,11 @@ pub(crate) fn chart_xml(c: &NativeChart, data: Data) -> String {
     out.push_str("<c:plotVisOnly val=\"1\"/><c:dispBlanksAs val=\"gap\"/></c:chart>");
     // A chart with no background of its own is transparent, as its picture is.
     let back = c.back.map(fill).unwrap_or_else(|| "<a:noFill/>".to_string());
-    let _ = write!(out, "<c:spPr>{back}<a:ln><a:noFill/></a:ln></c:spPr>{}", tx_pr(c.font_size, &c.font_name, Color { r: 0, g: 0, b: 0 }));
+    let _ = write!(
+        out,
+        "<c:spPr>{back}<a:ln><a:noFill/></a:ln></c:spPr>{}",
+        tx_pr(c.font_size, &c.font_name, Color { r: 0, g: 0, b: 0 })
+    );
     if data == Data::Workbook {
         out.push_str("<c:externalData r:id=\"rId1\"><c:autoUpdate val=\"0\"/></c:externalData>");
     }
@@ -364,7 +373,13 @@ pub(crate) fn workbook(c: &NativeChart) -> crate::Result<Vec<u8>> {
     )
     .map_err(io)?;
     let mut root = String::from(super::RELATIONSHIPS_HEAD);
-    super::relationship(&mut root, "rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument", "xl/workbook.xml", false);
+    super::relationship(
+        &mut root,
+        "rId1",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
+        "xl/workbook.xml",
+        false,
+    );
     root.push_str("\n</Relationships>\n");
     zip.add("_rels/.rels", root.as_bytes()).map_err(io)?;
     zip.add(
@@ -395,6 +410,11 @@ pub(crate) fn chart_ref(rid: &str) -> String {
 }
 
 /// A chart's part for Excel: its data inside the chart, with no embedded workbook.
-pub(crate) fn write_literal<W: std::io::Write>(zip: &mut ZipStream<W>, dir: &str, n: impl std::fmt::Display, c: &NativeChart) -> crate::Result<()> {
+pub(crate) fn write_literal<W: std::io::Write>(
+    zip: &mut ZipStream<W>,
+    dir: &str,
+    n: impl std::fmt::Display,
+    c: &NativeChart,
+) -> crate::Result<()> {
     zip.add(&chart_path(dir, n), chart_xml(c, Data::Literal).as_bytes()).map_err(io)
 }

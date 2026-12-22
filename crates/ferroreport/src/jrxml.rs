@@ -2624,7 +2624,10 @@ impl Parser {
             Some(crate::chart::theme::Paint::Color(c)) | Some(crate::chart::theme::Paint::Gradient(c, _)) => Some(c),
             None => None,
         };
-        let native = self.report_properties.iter().any(|(k, v)| k == crate::chart::native::NATIVE_PROPERTY && v.trim().eq_ignore_ascii_case("true"));
+        let native = self
+            .report_properties
+            .iter()
+            .any(|(k, v)| k == crate::chart::native::NATIVE_PROPERTY && v.trim().eq_ignore_ascii_case("true"));
         let settings = crate::chart::Settings {
             native,
             show_open_ticks: flag(plot_node, &["isShowOpenTicks", "showOpenTicks"], false),

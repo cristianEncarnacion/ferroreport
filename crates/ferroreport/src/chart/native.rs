@@ -28,9 +28,14 @@ pub(crate) const NATIVE_PROPERTY: &str = "ferroreport.export.charts.native";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NativeKind {
     /// Bars (`horizontal`: bars lie down), side by side or stacked.
-    Bar { horizontal: bool, stacked: bool },
+    Bar {
+        horizontal: bool,
+        stacked: bool,
+    },
     Line,
-    Area { stacked: bool },
+    Area {
+        stacked: bool,
+    },
     Pie,
 }
 
@@ -255,13 +260,7 @@ pub(crate) fn find(items: &[PrintItem]) -> Option<ChartMeta> {
 
 /// What `ch` says about itself, given its data and the texts it is drawn with. `alt` is its
 /// evaluated description.
-pub(crate) fn meta(
-    ch: &ChartElement,
-    data: &DataState,
-    texts: &ChartTexts,
-    alt: Option<&str>,
-    currency: &str,
-) -> ChartMeta {
+pub(crate) fn meta(ch: &ChartElement, data: &DataState, texts: &ChartTexts, alt: Option<&str>, currency: &str) -> ChartMeta {
     let clean = |s: Option<&str>| s.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let native = if super::settings(ch).native { native(ch, data, texts, currency) } else { None };
     ChartMeta { alt: clean(alt), title: clean(texts.title.as_deref()), native }

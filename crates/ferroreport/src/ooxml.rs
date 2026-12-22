@@ -9,9 +9,9 @@ use std::fmt::Write as _;
 pub(crate) mod chart;
 
 #[cfg(test)]
-pub(crate) mod structure;
-#[cfg(test)]
 mod chart_tests;
+#[cfg(test)]
+pub(crate) mod structure;
 #[cfg(test)]
 mod tests;
 
@@ -129,9 +129,7 @@ pub(crate) fn descr(alt: Option<&str>) -> String {
 
 /// What a picture says in words: its element's description, else the chart's own.
 pub(crate) fn alt_of(e: &crate::print::ElementInfo, drawn: &[crate::print::PrintItem]) -> Option<String> {
-    e.alt
-        .clone()
-        .or_else(|| crate::chart::native::find(drawn).and_then(|m| m.description().map(str::to_string)))
+    e.alt.clone().or_else(|| crate::chart::native::find(drawn).and_then(|m| m.description().map(str::to_string)))
 }
 
 /// The data of the chart a picture element draws, when the template asks for native charts and

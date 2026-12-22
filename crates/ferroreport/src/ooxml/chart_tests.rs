@@ -70,10 +70,8 @@ fn word_writes_a_native_bar_chart_with_its_data_and_description() {
         let mut renderer = Renderer::new().docx_flow(flow);
         let bytes = renderer.render_json_as(&source, &rows(), &json!({}), Format::Docx).unwrap();
         assert_eq!(validate(&bytes), Vec::<String>::new(), "flow={flow}");
-        let parts: Parts = crate::zip::tests::read(&bytes)
-            .into_iter()
-            .map(|(n, b)| (n, String::from_utf8_lossy(&b).into_owned()))
-            .collect();
+        let parts: Parts =
+            crate::zip::tests::read(&bytes).into_iter().map(|(n, b)| (n, String::from_utf8_lossy(&b).into_owned())).collect();
         let doc = &parts["word/document.xml"];
         assert!(doc.contains("drawingml/2006/chart"), "flow={flow}: {doc}");
         assert!(doc.contains("descr=\"Ventas de cada región por trimestre\""), "flow={flow}: {doc}");
@@ -96,10 +94,8 @@ fn word_writes_a_native_bar_chart_with_its_data_and_description() {
             .find(|(n, _)| n == "word/embeddings/Microsoft_Excel_Sheet1.xlsx")
             .map(|(_, b)| b)
             .expect("embedded workbook");
-        let inner: Parts = crate::zip::tests::read(&sheet)
-            .into_iter()
-            .map(|(n, b)| (n, String::from_utf8_lossy(&b).into_owned()))
-            .collect();
+        let inner: Parts =
+            crate::zip::tests::read(&sheet).into_iter().map(|(n, b)| (n, String::from_utf8_lossy(&b).into_owned())).collect();
         let data = &inner["xl/worksheets/sheet1.xml"];
         assert!(data.contains("<t>Norte</t>") && data.contains("<t>T2</t>") && data.contains("<v>12</v>"), "{data}");
     }
@@ -168,11 +164,9 @@ fn images_carry_their_description_in_every_format() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("logo.png"), crate::xlsx::encode_png(1, 1, &[255, 0, 0], false, None).unwrap()).unwrap();
     let source = "report logo margins=20 pageWidth=595 pageHeight=842\n  summary 100\n    image 0,0 50x50 alt=\"Logo de Ñandú & Cía\"\n      imageExpression : \"logo.png\"\n";
-    for (format, part) in [
-        (Format::Docx, "word/document.xml"),
-        (Format::Pptx, "ppt/slides/slide1.xml"),
-        (Format::Xlsx, "xl/drawings/drawing1.xml"),
-    ] {
+    for (format, part) in
+        [(Format::Docx, "word/document.xml"), (Format::Pptx, "ppt/slides/slide1.xml"), (Format::Xlsx, "xl/drawings/drawing1.xml")]
+    {
         let (bytes, parts) = render_in(Renderer::new().resource_dir(&dir), source, format);
         assert_eq!(validate(&bytes), Vec::<String>::new(), "{format:?}");
         assert!(parts[part].contains("descr=\"Logo de Ñandú &amp; Cía\""), "{format:?}: {}", parts[part]);
@@ -201,10 +195,8 @@ fn tagged_pdf_describes_a_chart_by_its_description_then_its_title() {
 fn a_chart_title_can_be_literal_or_an_expression() {
     let (_, literal) = render(&template(BAR, "title=\"Ventas (RD$) 2026\"", ""), Format::Docx);
     assert!(literal["word/charts/chart1.xml"].contains("<a:t>Ventas (RD$) 2026</a:t>"));
-    let long = template(BAR, "", "").replace(
-        "      dataset kind=category",
-        "      titleExpression : \"Total: \" + $F{region}\n      dataset kind=category",
-    );
+    let long = template(BAR, "", "")
+        .replace("      dataset kind=category", "      titleExpression : \"Total: \" + $F{region}\n      dataset kind=category");
     let (_, expr) = render(&long, Format::Docx);
     assert!(expr["word/charts/chart1.xml"].contains("<a:t>Total: Sur</a:t>"), "{}", expr["word/charts/chart1.xml"]);
 }
@@ -229,10 +221,9 @@ fn charts_are_pictures_unless_the_template_asks_for_native_ones() {
 #[test]
 fn what_office_charts_cannot_say_keeps_the_chart_a_picture() {
     // A chart theme and a pie label format are not Office chart settings.
-    for source in [
-        template(BAR, "theme=aegean", ""),
-        pie_template("").replace("      plot\n", "      plot labelFormat=\"{0} {2}\"\n"),
-    ] {
+    for source in
+        [template(BAR, "theme=aegean", ""), pie_template("").replace("      plot\n", "      plot labelFormat=\"{0} {2}\"\n")]
+    {
         let (_, parts) = render(&source, Format::Docx);
         assert!(!names(&parts).iter().any(|n| n.starts_with("word/charts/")), "{source}");
         assert!(names(&parts).iter().any(|n| n.starts_with("word/media/")), "{source}");
@@ -299,7 +290,11 @@ fn native_pies_label_sections_by_name_and_axes_group_thousands() {
     let pie = &parts["word/charts/chart1.xml"];
     assert!(pie.contains("<c:showCatName val=\"1\"/>") && pie.contains("<c:showPercent val=\"0\"/>"), "{pie}");
     let (_, parts) = render(&template(BAR, "", ""), Format::Docx);
-    assert!(parts["word/charts/chart1.xml"].contains("<c:numFmt formatCode=\"#,##0\" sourceLinked=\"0\"/><c:majorTickMark"), "{}", parts["word/charts/chart1.xml"]);
+    assert!(
+        parts["word/charts/chart1.xml"].contains("<c:numFmt formatCode=\"#,##0\" sourceLinked=\"0\"/><c:majorTickMark"),
+        "{}",
+        parts["word/charts/chart1.xml"]
+    );
 }
 
 #[test]
@@ -307,7 +302,8 @@ fn the_chart_marker_leaks_into_no_output() {
     let attrs = "title=\"Ventas\" alt=\"Ventas por trimestre\"";
     for native in [false, true] {
         let source = build(native, BAR, attrs, "");
-        for format in [Format::Pdf, Format::Html, Format::Csv, Format::Xlsx, Format::Docx, Format::Pptx, Format::Ods, Format::Odt] {
+        for format in [Format::Pdf, Format::Html, Format::Csv, Format::Xlsx, Format::Docx, Format::Pptx, Format::Ods, Format::Odt]
+        {
             let bytes = Renderer::new().render_json_as(&source, &rows(), &json!({}), format).unwrap();
             let parts: Parts = if matches!(format, Format::Pdf | Format::Html | Format::Csv) {
                 Parts::new()
@@ -326,7 +322,10 @@ fn the_chart_marker_leaks_into_no_output() {
         // A PDF has no link annotations or outline for it.
         let pdf = Renderer::new().render_json_as(&source, &rows(), &json!({}), Format::Pdf).unwrap();
         let pdf = String::from_utf8_lossy(&pdf);
-        assert!(!pdf.contains("/Subtype /Link") && !pdf.contains("/Subtype/Link") && !pdf.contains("/Outlines"), "native={native}");
+        assert!(
+            !pdf.contains("/Subtype /Link") && !pdf.contains("/Subtype/Link") && !pdf.contains("/Outlines"),
+            "native={native}"
+        );
     }
     // The property changes nothing in a PDF.
     let strip = |b: Vec<u8>| String::from_utf8_lossy(&b).lines().filter(|l| !l.contains("Date")).collect::<Vec<_>>().join("\n");
