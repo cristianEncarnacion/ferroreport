@@ -134,15 +134,14 @@ pub(crate) fn alt_of(e: &crate::print::ElementInfo, drawn: &[crate::print::Print
         .or_else(|| crate::chart::native::find(drawn).and_then(|m| m.description().map(str::to_string)))
 }
 
-/// The data of the chart a picture element draws, when Office can draw it natively.
-pub(crate) fn native_chart<'a>(
+/// The data of the chart a picture element draws, when the template asks for native charts and
+/// Office can draw it.
+pub(crate) fn native_chart(
     e: &crate::print::ElementInfo,
-    drawn: &'a [crate::print::PrintItem],
-) -> Option<&'a crate::chart::native::NativeChart> {
+    drawn: &[crate::print::PrintItem],
+) -> Option<crate::chart::native::NativeChart> {
     match e.shape {
-        crate::print::Shape::Picture { symbol: None } => {
-            crate::chart::native::find(drawn).and_then(|m| m.native.as_ref())
-        }
+        crate::print::Shape::Picture { symbol: None } => crate::chart::native::find(drawn).and_then(|m| m.native),
         _ => None,
     }
 }

@@ -260,7 +260,7 @@ impl<W: std::io::Write> DocxStream<W> {
                 // A chart Word can draw is a native chart; any other picture is an image.
                 let native = crate::ooxml::native_chart(e, drawn).filter(|_| w > 0.0 && h > 0.0);
                 if let Some(chart) = native {
-                    let n = self.media.chart(chart);
+                    let n = self.media.chart(&chart);
                     let _ = write!(out, "<w:p><w:pPr><w:pStyle w:val=\"Base\"/>{jc}</w:pPr><w:r>");
                     self.drawings += 1;
                     chart_drawing(out, n, self.drawings, e.w, e.h, alt.as_deref());

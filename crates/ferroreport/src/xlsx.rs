@@ -191,7 +191,7 @@ pub(crate) fn excel_name(anchor: &str) -> String {
 pub(crate) fn links(items: &[PrintItem], out: &mut Vec<std::sync::Arc<crate::print::LinkInfo>>) {
     for item in items {
         match item {
-            PrintItem::Link(l) if !crate::print::is_page_size(l) && (l.target.is_some() || l.anchor.is_some()) => {
+            PrintItem::Link(l) if !crate::print::is_page_size(l) && !crate::chart::native::is_marker(l) && (l.target.is_some() || l.anchor.is_some()) => {
                 out.push(l.clone())
             }
             PrintItem::Group(inner) | PrintItem::Paragraphs(_, inner) => links(inner, out),
@@ -1412,7 +1412,7 @@ impl Pictures {
             if aw > 0.0 && ah > 0.0 {
                 self.charts.push(chart.clone());
                 let k = self.charts.len();
-                let id = CHART_ID_BASE + k;
+                let id = CHART_ID_BASE - k;
                 let descr = crate::ooxml::descr(crate::ooxml::alt_of(e, drawn).as_deref());
                 let emu = |pt: i32| pt * 12700;
                 let _ = write!(
@@ -1564,8 +1564,8 @@ impl Pictures {
 /// Pixels per point of the pictures drawn for charts and barcodes.
 const PICTURE_SCALE: f32 = 2.0;
 
-/// Identifiers of charts in a sheet's drawing start here, apart from the pictures'.
-const CHART_ID_BASE: usize = 500_000;
+/// Identifiers of charts in a sheet's drawing count down from here, far from the pictures'.
+const CHART_ID_BASE: usize = 2_000_000_000;
 
 /// Room an image leaves for its border (`ExcelAbstractExporter.getImageBorderCorrection`).
 fn border_correction(pen: Pen) -> i32 {

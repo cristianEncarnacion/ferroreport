@@ -77,9 +77,11 @@ pub(crate) fn content_types<'a>(paths: impl Iterator<Item = &'a str>) -> String 
     out
 }
 
-fn rich(text: &str, size: f32, bold: bool, font: &str) -> String {
+/// A paragraph of a chart's title or axis title.
+fn para(text: &str, size: f32, bold: bool, font: &str, color: Option<Color>) -> String {
+    let fill = color.map(fill).unwrap_or_default();
     format!(
-        "<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz=\"{sz}\" b=\"{b}\"><a:latin typeface=\"{f}\"/></a:defRPr></a:pPr><a:r><a:rPr lang=\"es-DO\" sz=\"{sz}\" b=\"{b}\"><a:latin typeface=\"{f}\"/></a:rPr><a:t>{t}</a:t></a:r></a:p></c:rich></c:tx>",
+        "<a:p><a:pPr><a:defRPr sz=\"{sz}\" b=\"{b}\">{fill}<a:latin typeface=\"{f}\"/></a:defRPr></a:pPr><a:r><a:rPr lang=\"es-DO\" sz=\"{sz}\" b=\"{b}\">{fill}<a:latin typeface=\"{f}\"/></a:rPr><a:t>{t}</a:t></a:r></a:p>",
         sz = (size.max(MIN_FONT) * 100.0).round() as i32,
         b = bold as u8,
         f = escape(font),
@@ -87,8 +89,19 @@ fn rich(text: &str, size: f32, bold: bool, font: &str) -> String {
     )
 }
 
-fn title(text: &str, size: f32, bold: bool, font: &str) -> String {
-    format!("<c:title>{}<c:overlay val=\"0\"/></c:title>", rich(text, size, bold, font))
+/// A title made of `paragraphs` (from [`para`]).
+fn title_of(paragraphs: &str) -> String {
+    format!("<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>{paragraphs}</c:rich></c:tx><c:overlay val=\"0\"/></c:title>")
+}
+
+/// The text properties of a part of the chart: its font and color.
+fn tx_pr(size: f32, font: &str, color: Color) -> String {
+    format!(
+        "<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz=\"{}\">{}<a:latin typeface=\"{}\"/></a:defRPr></a:pPr><a:endParaRPr lang=\"es-DO\"/></a:p></c:txPr>",
+        (size.max(MIN_FONT) * 100.0).round() as i32,
+        fill(color),
+        escape(font)
+    )
 }
 
 fn fill(color: Color) -> String {
@@ -209,7 +222,11 @@ pub(crate) fn chart_xml(c: &NativeChart, data: Data) -> String {
     );
     match c.title.as_deref() {
         Some(t) => {
-            out.push_str(&title(t, c.title_size, c.title_bold, &c.font_name));
+            let mut paras = para(t, c.title_size, c.title_bold, &c.font_name, Some(c.title_color));
+            if let Some(sub) = &c.subtitle {
+                paras.push_str(&para(sub, c.subtitle_size, false, &c.font_name, Some(c.subtitle_color)));
+            }
+            out.push_str(&title_of(&paras));
             out.push_str("<c:autoTitleDeleted val=\"0\"/>");
         }
         None => out.push_str("<c:autoTitleDeleted val=\"1\"/>"),
@@ -268,7 +285,7 @@ pub(crate) fn chart_xml(c: &NativeChart, data: Data) -> String {
             "<c:catAx><c:axId val=\"{AXIS_CATEGORY}\"/><c:scaling><c:orientation val=\"{orientation}\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"{cat_pos}\"/>"
         );
         if let Some(t) = &c.category_title {
-            out.push_str(&title(t, c.font_size, false, &c.font_name));
+            out.push_str(&title_of(&para(t, c.font_size, false, &c.font_name, None)));
         }
         let _ = write!(
             out,
@@ -286,7 +303,7 @@ pub(crate) fn chart_xml(c: &NativeChart, data: Data) -> String {
             "</c:scaling><c:delete val=\"0\"/><c:axPos val=\"{val_pos}\"/><c:majorGridlines><c:spPr><a:ln w=\"6350\"><a:solidFill><a:srgbClr val=\"C0C0C0\"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>"
         );
         if let Some(t) = &c.value_title {
-            out.push_str(&title(t, c.font_size, false, &c.font_name));
+            out.push_str(&title_of(&para(t, c.font_size, false, &c.font_name, None)));
         }
         let _ = write!(
             out,
@@ -294,6 +311,9 @@ pub(crate) fn chart_xml(c: &NativeChart, data: Data) -> String {
             escape(format),
             if matches!(c.kind, NativeKind::Area { .. }) { "midCat" } else { "between" }
         );
+    }
+    if let Some(back) = c.plot_back {
+        let _ = write!(out, "<c:spPr>{}</c:spPr>", fill(back));
     }
     out.push_str("</c:plotArea>");
     if let Some(edge) = c.legend {
@@ -303,15 +323,16 @@ pub(crate) fn chart_xml(c: &NativeChart, data: Data) -> String {
             Edge::Left => "l",
             Edge::Right => "r",
         };
-        let _ = write!(out, "<c:legend><c:legendPos val=\"{pos}\"/><c:overlay val=\"0\"/></c:legend>");
+        let _ = write!(
+            out,
+            "<c:legend><c:legendPos val=\"{pos}\"/><c:overlay val=\"0\"/>{}</c:legend>",
+            tx_pr(c.font_size, &c.font_name, c.legend_color)
+        );
     }
     out.push_str("<c:plotVisOnly val=\"1\"/><c:dispBlanksAs val=\"gap\"/></c:chart>");
-    let _ = write!(
-        out,
-        "<c:spPr><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz=\"{}\"><a:latin typeface=\"{}\"/></a:defRPr></a:pPr><a:endParaRPr lang=\"es-DO\"/></a:p></c:txPr>",
-        (c.font_size.max(MIN_FONT) * 100.0).round() as i32,
-        escape(&c.font_name)
-    );
+    // A chart with no background of its own is transparent, as its picture is.
+    let back = c.back.map(fill).unwrap_or_else(|| "<a:noFill/>".to_string());
+    let _ = write!(out, "<c:spPr>{back}<a:ln><a:noFill/></a:ln></c:spPr>{}", tx_pr(c.font_size, &c.font_name, Color { r: 0, g: 0, b: 0 }));
     if data == Data::Workbook {
         out.push_str("<c:externalData r:id=\"rId1\"><c:autoUpdate val=\"0\"/></c:externalData>");
     }

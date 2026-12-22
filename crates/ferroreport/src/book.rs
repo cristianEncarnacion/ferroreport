@@ -206,7 +206,7 @@ impl Output {
 fn bookmarks(items: &[PrintItem], out: &mut Vec<(u32, Option<String>)>) {
     for (i, item) in items.iter().enumerate() {
         match item {
-            PrintItem::Link(info) if info.bookmark > 0 && !is_page_size(info) => {
+            PrintItem::Link(info) if info.bookmark > 0 && !is_page_size(info) && !crate::chart::native::is_marker(info) => {
                 let label = info.anchor.clone().or_else(|| {
                     items[i + 1..].iter().take_while(|item| !matches!(item, PrintItem::Link(_))).find_map(|item| match item {
                         PrintItem::Cell(cell, _) => Some(cell.text.clone()),

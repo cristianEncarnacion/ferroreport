@@ -24,7 +24,7 @@ mod bitmap;
 mod category;
 mod jfree;
 mod meter;
-pub mod native;
+pub(crate) mod native;
 mod pie;
 pub(crate) mod theme;
 mod thermometer;
@@ -397,6 +397,9 @@ pub(crate) struct Settings {
     pub title_position: Edge,
     /// The series take the theme's colors (the template gives them none).
     pub theme_series: bool,
+    /// Word, PowerPoint and Excel get the chart as a native chart (report property
+    /// `ferroreport.export.charts.native`).
+    pub native: bool,
 }
 
 impl Default for Settings {
@@ -411,6 +414,7 @@ impl Default for Settings {
             theme: None,
             title_position: Edge::Top,
             theme_series: false,
+            native: false,
         }
     }
 }
@@ -534,6 +538,7 @@ impl Settings {
             "theme": self.theme.as_ref().map(|t| json!({ "name": t.name, "xml": t.source.as_deref() })),
             "titlePosition": edge(self.title_position),
             "themeSeries": self.theme_series,
+            "native": self.native,
         })
     }
 
@@ -563,6 +568,7 @@ impl Settings {
                 _ => Edge::Top,
             },
             theme_series: flag("themeSeries", d.theme_series),
+            native: flag("native", d.native),
         }
     }
 }
@@ -671,8 +677,6 @@ impl DataState {
 /// Texts evaluated when the chart is drawn.
 #[derive(Debug, Clone, Default)]
 pub struct ChartTexts {
-    /// What the chart is, in words (`hyperlinkTooltipExpression`), for screen readers.
-    pub alt: Option<String>,
     pub title: Option<String>,
     pub subtitle: Option<String>,
     pub category_label: Option<String>,
@@ -1006,8 +1010,7 @@ fn tick_label(v: f64, unit: f64, pattern: Option<&str>, locale: &Locale) -> Stri
     format_value(&Value::Double(v), Some(&p), locale)
 }
 
-/// Draws a chart in the box `x, y, w, h`. The first item says what the chart is
-/// ([`PrintItem::Chart`]): its description and, for the charts Office can draw, its data.
+/// Draws a chart in the box `x, y, w, h`.
 #[allow(clippy::too_many_arguments)]
 pub fn render(
     ch: &ChartElement,
@@ -1020,10 +1023,29 @@ pub fn render(
     w: f32,
     h: f32,
 ) -> Vec<PrintItem> {
+    render_described(ch, all, texts, None, fonts, locale, x, y, w, h)
+}
+
+/// Draws a chart in the box `x, y, w, h`. The first item says what the chart is (see
+/// [`native`]): its description `alt` and, when the template asks for native charts, its data.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_described(
+    ch: &ChartElement,
+    all: &HashMap<usize, DataState>,
+    texts: &ChartTexts,
+    alt: Option<&str>,
+    fonts: &mut FontSet,
+    locale: &Locale,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+) -> Vec<PrintItem> {
     let mut items = render_items(ch, all, texts, fonts, locale, x, y, w, h);
     let empty = DataState::default();
     let data = all.get(&ch.id).unwrap_or(&empty);
-    items.insert(0, PrintItem::Chart(Arc::new(native::meta(ch, data, texts))));
+    let meta = native::meta(ch, data, texts, alt, locale.currency_symbol);
+    items.insert(0, native::marker(&meta, x, y, w, h));
     items
 }
 
@@ -2603,6 +2625,7 @@ mod tests {
                     theme_series: theme.is_some(),
                     theme: theme.clone(),
                     title_position: [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right][i % 4],
+                    native: i % 2 == 1,
                 };
                 set_settings(&mut ch, s.clone());
                 assert_eq!(settings(&ch), s);

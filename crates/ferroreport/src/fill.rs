@@ -420,7 +420,7 @@ pub struct FillStats {
 fn may_touch(item: &PrintItem, b: [f32; 4]) -> bool {
     let hit = |x: f32, y: f32, w: f32, h: f32| x < b[2] && x + w > b[0] && y < b[3] && y + h > b[1];
     match item {
-        PrintItem::Element(_) | PrintItem::Link(_) | PrintItem::Chart(_) => false,
+        PrintItem::Element(_) | PrintItem::Link(_) => false,
         PrintItem::Cell(info, _) => hit(info.x, info.y, info.w, info.h),
         PrintItem::Group(items) | PrintItem::Paragraphs(_, items) => items.iter().any(|i| may_touch(i, b)),
         PrintItem::Rect { x, y, w, h, fill, stroke, .. } => match (fill, stroke) {
@@ -620,7 +620,6 @@ pub(crate) fn translate(item: &mut PrintItem, dx: f32, dy: f32) {
                 translate(i, dx, dy);
             }
         }
-        PrintItem::Chart(_) => {}
         PrintItem::Element(info) => {
             let info = Arc::make_mut(info);
             info.x += dx;
@@ -768,7 +767,6 @@ fn chart_texts(ch: &crate::chart::ChartElement, scope: &dyn Scope, env: &EvalEnv
         None => (None, Vec::new()),
     };
     Ok(crate::chart::ChartTexts {
-        alt: s(&crate::chart::alt_expr(ch).cloned())?,
         title: s(&ch.title)?,
         subtitle: s(&ch.subtitle)?,
         category_label: s(&ch.category_axis_label)?,
@@ -778,6 +776,17 @@ fn chart_texts(ch: &crate::chart::ChartElement, scope: &dyn Scope, env: &EvalEnv
         dial,
         intervals,
         axes: ch.axes.iter().map(|(_, a)| chart_texts(a, scope, env)).collect::<Result<Vec<_>>>()?,
+    })
+}
+
+/// What a chart shows, in words (its `hyperlinkTooltipExpression`), evaluated.
+fn chart_alt(ch: &crate::chart::ChartElement, scope: &dyn Scope, env: &EvalEnv) -> Result<Option<String>> {
+    Ok(match crate::chart::alt_expr(ch) {
+        Some(e) => match eval(e, scope, env)? {
+            Value::Null => None,
+            v => Some(v.to_java_string()),
+        },
+        None => None,
     })
 }
 
@@ -2940,7 +2949,8 @@ fn layout_elements(le: &mut LayoutEnv, original: &[Element], design_h: f32, avai
                         Some(run) => chart_over_run(ch, run, le.scope, le.env, le.fonts, le.images, x, y, w, h)?,
                         None => {
                             let texts = chart_texts(ch, le.scope, le.env)?;
-                            crate::chart::render(ch, le.charts, &texts, le.fonts, le.env.locale, x, y, w, h)
+                            let alt = chart_alt(ch, le.scope, le.env)?;
+                            crate::chart::render_described(ch, le.charts, &texts, alt.as_deref(), le.fonts, le.env.locale, x, y, w, h)
                         }
                     };
                     out.items.push(Laid { item: PrintItem::Group(items), deferred: None });
@@ -6491,10 +6501,12 @@ impl<'a> Filler<'a> {
                     }
                     None => {
                         let texts = chart_texts(ch, &ctx, &self.env)?;
-                        PrintItem::Group(crate::chart::render(
+                        let alt = chart_alt(ch, &ctx, &self.env)?;
+                        PrintItem::Group(crate::chart::render_described(
                             ch,
                             &self.chart_data,
                             &texts,
+                            alt.as_deref(),
                             self.fonts,
                             self.env.locale,
                             d.x,

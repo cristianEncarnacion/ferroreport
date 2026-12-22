@@ -258,7 +258,7 @@ impl<W: std::io::Write> FlowStream<W> {
         let (w, h) = (e.w, e.h);
         let alt = crate::ooxml::alt_of(e, drawn);
         if let Some(chart) = crate::ooxml::native_chart(e, drawn).filter(|_| w > 0.0 && h > 0.0) {
-            let n = self.media.chart(chart);
+            let n = self.media.chart(&chart);
             self.close_table(out);
             self.list = None;
             let before = self.space_before(e.y, e.y + e.h);

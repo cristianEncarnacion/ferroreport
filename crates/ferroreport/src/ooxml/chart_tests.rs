@@ -9,15 +9,24 @@ use std::collections::HashMap;
 type Parts = HashMap<String, String>;
 
 /// A report with one chart of `kind` over (region, quarter, sales) rows.
+/// The report property that asks for native charts.
+const NATIVE: &str = "  property ferroreport.export.charts.native true\n";
+
 fn template(kind: &str, attrs: &str, plot: &str) -> String {
+    build(true, kind, attrs, plot)
+}
+
+fn build(native: bool, kind: &str, attrs: &str, plot: &str) -> String {
+    let native = if native { NATIVE } else { "" };
     format!(
-        "report charts margins=20 pageWidth=595 pageHeight=842\n  field region String\n  field quarter String\n  field sales Double\n  summary 300\n    chart 0,0 400x250 chartType={kind} evaluationTime=Report {attrs}\n      dataset kind=category\n        series\n          seriesExpression : $F{{region}}\n          categoryExpression : $F{{quarter}}\n          valueExpression : $F{{sales}}\n      plot {plot}\n"
+        "report charts margins=20 pageWidth=595 pageHeight=842\n{native}  field region String\n  field quarter String\n  field sales Double\n  summary 300\n    chart 0,0 400x250 chartType={kind} evaluationTime=Report {attrs}\n      dataset kind=category\n        series\n          seriesExpression : $F{{region}}\n          categoryExpression : $F{{quarter}}\n          valueExpression : $F{{sales}}\n      plot {plot}\n"
     )
 }
 
 fn pie_template(attrs: &str) -> String {
+    let native = NATIVE;
     format!(
-        "report pie margins=20 pageWidth=595 pageHeight=842\n  field region String\n  field sales Double\n  summary 300\n    chart 0,0 300x250 chartType=pie evaluationTime=Report {attrs}\n      dataset kind=pie\n        series\n          keyExpression : $F{{region}}\n          valueExpression : $F{{sales}}\n      plot\n"
+        "report pie margins=20 pageWidth=595 pageHeight=842\n{native}  field region String\n  field sales Double\n  summary 300\n    chart 0,0 300x250 chartType=pie evaluationTime=Report {attrs}\n      dataset kind=pie\n        series\n          keyExpression : $F{{region}}\n          valueExpression : $F{{sales}}\n      plot\n"
     )
 }
 
@@ -140,7 +149,7 @@ fn line_area_and_pie_charts_are_native() {
 
 #[test]
 fn charts_that_office_cannot_draw_stay_pictures() {
-    let source = "report xy margins=20 pageWidth=595 pageHeight=842\n  field x Double\n  field y Double\n  summary 300\n    chart 0,0 300x250 chartType=scatter evaluationTime=Report\n      dataset kind=xy\n        series\n          xValueExpression : $F{x}\n          yValueExpression : $F{y}\n      plot\n";
+    let source = "report xy margins=20 pageWidth=595 pageHeight=842\n  property ferroreport.export.charts.native true\n  field x Double\n  field y Double\n  summary 300\n    chart 0,0 300x250 chartType=scatter evaluationTime=Report\n      dataset kind=xy\n        series\n          xValueExpression : $F{x}\n          yValueExpression : $F{y}\n      plot\n";
     let data = json!([{"x": 1.0, "y": 2.0}, {"x": 2.0, "y": 4.0}]);
     let bytes = Renderer::new().render_json_as(source, &data, &json!({}), Format::Docx).unwrap();
     let parts = names_of(&bytes);
@@ -198,4 +207,87 @@ fn a_chart_title_can_be_literal_or_an_expression() {
     );
     let (_, expr) = render(&long, Format::Docx);
     assert!(expr["word/charts/chart1.xml"].contains("<a:t>Total: Sur</a:t>"), "{}", expr["word/charts/chart1.xml"]);
+}
+
+#[test]
+fn charts_are_pictures_unless_the_template_asks_for_native_ones() {
+    let source = build(false, BAR, "title=\"Ventas\" alt=\"Ventas por trimestre\"", "");
+    for (format, media, part) in [
+        (Format::Docx, "word/media/", "word/document.xml"),
+        (Format::Pptx, "ppt/media/", "ppt/slides/slide1.xml"),
+        (Format::Xlsx, "xl/media/", "xl/drawings/drawing1.xml"),
+    ] {
+        let (bytes, parts) = render(&source, format);
+        assert_eq!(validate(&bytes), Vec::<String>::new(), "{format:?}");
+        assert!(names(&parts).iter().any(|n| n.starts_with(media) && n.ends_with(".png")), "{format:?}: a picture");
+        assert!(!names(&parts).iter().any(|n| n.contains("/charts/") || n.contains("/embeddings/")), "{format:?}");
+        // The description is on by default.
+        assert!(parts[part].contains("descr=\"Ventas por trimestre\""), "{format:?}: {}", parts[part]);
+    }
+}
+
+#[test]
+fn what_office_charts_cannot_say_keeps_the_chart_a_picture() {
+    // A chart theme and a pie label format are not Office chart settings.
+    for source in [
+        template(BAR, "theme=aegean", ""),
+        pie_template("").replace("      plot\n", "      plot labelFormat=\"{0} {2}\"\n"),
+    ] {
+        let (_, parts) = render(&source, Format::Docx);
+        assert!(!names(&parts).iter().any(|n| n.starts_with("word/charts/")), "{source}");
+        assert!(names(&parts).iter().any(|n| n.starts_with("word/media/")), "{source}");
+    }
+}
+
+#[test]
+fn native_charts_keep_subtitle_colors_and_background() {
+    let source = template(BAR, "title=\"Ventas\" subtitle=\"2026\" background=#112233 titleColor=#FF0000", "");
+    let (bytes, parts) = render(&source, Format::Pptx);
+    assert_eq!(validate(&bytes), Vec::<String>::new());
+    let chart = &parts["ppt/charts/chart1.xml"];
+    assert!(chart.contains("<a:t>Ventas</a:t>") && chart.contains("<a:t>2026</a:t>"), "{chart}");
+    assert!(chart.contains("<a:srgbClr val=\"FF0000\"/>"), "title color: {chart}");
+    assert!(chart.contains("<c:spPr><a:solidFill><a:srgbClr val=\"112233\"/>"), "background: {chart}");
+}
+
+fn java_patterns_become_excel_formats() {
+    for (pattern, code) in [
+        ("'RD$' #,##0.00", "\"RD$\" #,##0.00"),
+        ("\u{a4}#,##0", "\"RD$\"#,##0"),
+        ("#,##0.0%", "#,##0.0%"),
+        ("$#,##0.00", "$#,##0.00"),
+        ("#,##0;(#,##0)", "#,##0;(#,##0)"),
+    ] {
+        let source = template(BAR, "", &format!("valueAxisTickLabelMask=\"{pattern}\""));
+        let (bytes, parts) = render_in(Renderer::new().locale("es-DO"), &source, Format::Docx);
+        assert_eq!(validate(&bytes), Vec::<String>::new(), "{pattern}");
+        let want = format!("formatCode=\"{}\"", code.replace('"', "&quot;"));
+        assert!(parts["word/charts/chart1.xml"].contains(&want), "{pattern} -> {code}: {}", parts["word/charts/chart1.xml"]);
+    }
+    // Scientific notation is left to Excel's General.
+    let source = template(BAR, "", "valueAxisTickLabelMask=\"0.00E0\"");
+    let (_, parts) = render(&source, Format::Docx);
+    assert!(parts["word/charts/chart1.xml"].contains("<c:valAx>") && !parts["word/charts/chart1.xml"].contains("0.00E0"));
+}
+
+#[test]
+fn chart_data_does_not_leak_into_links_or_the_pdf() {
+    let plain = build(false, BAR, "title=\"Ventas\"", "");
+    let native = build(true, BAR, "title=\"Ventas\"", "");
+    for source in [&plain, &native] {
+        let (pdf, _) = render(source, Format::Pdf);
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(!text.contains("/Annots") && !text.contains("ChartMeta"));
+    }
+}
+
+#[test]
+fn excel_charts_with_long_names_and_many_points_stay_sound() {
+    let long = "N".repeat(300);
+    let rows: Vec<Value> = (0..600)
+        .map(|i| json!({"region": if i % 2 == 0 { long.as_str() } else { "Sur" }, "quarter": format!("P{i}"), "sales": i as f64}))
+        .collect();
+    let source = template(BAR, "title=\"Muchos\"", "");
+    let bytes = Renderer::new().render_json_as(&source, &Value::Array(rows), &json!({}), Format::Xlsx).unwrap();
+    assert_eq!(validate(&bytes), Vec::<String>::new());
 }

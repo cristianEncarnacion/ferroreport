@@ -447,7 +447,7 @@ fn flatten<'a>(items: &'a [PrintItem], tagged: bool, out: &mut Vec<Draw<'a>>) {
                     let alt = info
                         .alt
                         .clone()
-                        .or_else(|| said.and_then(|m| m.description().map(str::to_string)))
+                        .or_else(|| said.as_ref().and_then(|m| m.description().map(str::to_string)))
                         .unwrap_or_else(|| what.to_string());
                     out.push(Draw::Begin(Mark { role: Role::Figure, alt: Some(alt) }));
                     open.push((i + info.len, true));
@@ -1213,7 +1213,7 @@ impl<W: std::io::Write> PdfStream<W> {
                     self.pending_fields.push(Widget::of(info, ph, self.options.page_offsets[page % 2]));
                     continue;
                 }
-                Draw::Link(info) if crate::print::is_page_size(info) => continue,
+                Draw::Link(info) if crate::print::is_page_size(info) || crate::chart::native::is_marker(info) => continue,
                 Draw::Link(info) => {
                     let [ox, oy] = self.options.page_offsets[page % 2];
                     let top = ph - info.y - oy;
@@ -1247,7 +1247,7 @@ impl<W: std::io::Write> PdfStream<W> {
                     continue;
                 }
                 Draw::Item(item) => {
-                    if tagged && !inside && !decoration && !matches!(item, PrintItem::Element(_) | PrintItem::Chart(_)) {
+                    if tagged && !inside && !decoration && !matches!(item, PrintItem::Element(_)) {
                         c.begin_marked_content(Name(b"Artifact"));
                         decoration = true;
                         decoration_depth = depth;
@@ -1317,7 +1317,6 @@ impl<W: std::io::Write> PdfStream<W> {
                 | PrintItem::Transform(..)
                 | PrintItem::Cell(..)
                 | PrintItem::Link(_)
-                | PrintItem::Chart(_)
                 | PrintItem::Element(_) => {}
                 PrintItem::Path { ops, fill, stroke, dash } => {
                     // A path that neither fills nor strokes clips what follows it (up to the

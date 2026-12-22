@@ -179,7 +179,7 @@ impl Pages {
     /// An anchor where the element is, and a link over it.
     fn link(&mut self, link: &crate::print::LinkInfo) {
         use crate::print::LinkTarget;
-        if crate::print::is_page_size(link) {
+        if crate::print::is_page_size(link) || crate::chart::native::is_marker(link) {
             return;
         }
         let rect = format!("x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"", n(link.x), n(link.y), n(link.w), n(link.h));
@@ -219,7 +219,7 @@ impl Pages {
     fn items(&mut self, items: &[PrintItem], fonts: &FontSet, out: &mut String) -> Result<()> {
         for item in items {
             match item {
-                PrintItem::Element(_) | PrintItem::Chart(_) => {}
+                PrintItem::Element(_) => {}
                 PrintItem::Link(link) => self.link(link),
                 PrintItem::Cell(_, inner) => self.items(std::slice::from_ref(inner), fonts, out)?,
                 PrintItem::Group(inner) | PrintItem::Paragraphs(_, inner) => self.items(inner, fonts, out)?,

@@ -407,7 +407,7 @@ impl<W: std::io::Write> PptxStream<W> {
                             // chart of another kind, is a picture of what the PDF draws there.
                             if e.w > 0.0 && e.h > 0.0 {
                                 if let Some(chart) = ooxml::native_chart(e, drawn) {
-                                    self.chart_frame(out, chart, area, alt.as_deref());
+                                    self.chart_frame(out, &chart, area, alt.as_deref(), click.as_deref());
                                 } else if let Some(png) = crate::raster::render_png(drawn, fonts, area, PICTURE_SCALE) {
                                     let name = self.media.png(png);
                                     self.picture(out, &name, area, None, click.as_deref(), alt.as_deref());
@@ -529,14 +529,15 @@ impl<W: std::io::Write> PptxStream<W> {
     }
 
     /// A native chart in `at` (x, y, w, h).
-    fn chart_frame(&mut self, out: &mut String, chart: &crate::chart::native::NativeChart, at: [f32; 4], alt: Option<&str>) {
+    fn chart_frame(&mut self, out: &mut String, chart: &crate::chart::native::NativeChart, at: [f32; 4], alt: Option<&str>, click: Option<&str>) {
         let n = self.media.chart(chart);
         self.rels.charts.push(n);
         let id = self.id();
         let descr = ooxml::descr(alt);
         let _ = write!(
             out,
-            "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"{id}\" name=\"Chart {id}\"{descr}/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>"
+            "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"{id}\" name=\"Chart {id}\"{descr}>{}</p:cNvPr><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>",
+            click.unwrap_or("")
         );
         let _ = write!(
             out,
@@ -1144,7 +1145,7 @@ mod tests {
         assert!(!part(&parts, "ppt/presentation.xml").contains("sldIdLst"));
     }
 
-    /// Images and barcodes are pictures, each image stored once; charts are native.
+    /// Images, charts and barcodes are pictures, each image stored once.
     #[test]
     fn images_charts_and_barcodes_are_pictures() {
         let (parts, pages) = render("15-images", None);
@@ -1164,10 +1165,9 @@ mod tests {
         // A clipped image shows the part of the picture that fits.
         assert!(slide.contains("<a:srcRect "));
 
-        // Charts PowerPoint can draw are native charts (6 in the sample, with the slides' titles).
+        // Charts stay pictures unless the template asks for native ones (`chart_tests`).
         let (parts, _) = render("24-charts", None);
-        assert!(part(&parts, "ppt/slides/slide2.xml").matches("<p:graphicFrame>").count() >= 6);
-        assert!(parts.iter().any(|(n, _)| n == "ppt/charts/chart6.xml"));
+        assert!(part(&parts, "ppt/slides/slide2.xml").matches("<p:pic>").count() >= 6);
         let (parts, _) = render("18-barcodes", None);
         assert!(part(&parts, "ppt/slides/slide1.xml").matches("<p:pic>").count() >= 9);
     }
