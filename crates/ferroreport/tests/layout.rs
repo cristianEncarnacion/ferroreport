@@ -298,6 +298,27 @@ fn a_padded_frame_keeps_its_padding_on_every_page_it_is_split_over() {
 }
 
 #[test]
+fn a_continued_frame_keeps_the_original_gap_below_its_children() {
+    // JasperReports 6.20.6 moves the last two lines to the top of the frame. The 4 pt
+    // above the field on page one do not become extra space below it on page two.
+    let all = fixture_lines("98-frame-continuation");
+    assert_placed(&all, &[("L0", 1, 20.0, 25.0), ("L22", 2, 20.0, 20.0), ("R1", 2, 20.0, 67.0), ("R5", 2, 20.0, 227.0)]);
+}
+
+#[test]
+fn a_bottom_reprint_does_not_change_where_continued_text_starts() {
+    let field = text(0.0, 18.0, 100.0, 14.0, 20, "");
+    let side = rect(1, 110.0, 10.0, 30.0, 14.0, r#"positionType="FixRelativeToBottom" printWhenDetailOverflows="true""#);
+    let frame = format!(r#"<element kind="frame" x="0" y="1" width="160" height="38">{field}{side}</element>"#);
+    let all = lines(&stretch_report(40.0, 284.0, "", &frame), 1);
+    let last = first_lines(&all, "L20");
+    // The text starts 19 pt below the first page's margin and 8 pt below the second.
+    assert_eq!(last.len(), 1);
+    assert_eq!(last[0].0, 2);
+    assert!((all[0].1 - last[0].1 - 11.0).abs() < 0.01, "{last:?}");
+}
+
+#[test]
 fn a_frame_that_does_not_fit_the_rest_of_the_page_moves_whole_to_the_next() {
     // fixtures/83-frame-move-next-page: frames pushed past the page's end by a text above them
     // (in the band, and in a frame that splits), and one beside a text in a band with

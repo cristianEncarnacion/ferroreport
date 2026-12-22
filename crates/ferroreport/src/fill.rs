@@ -595,6 +595,25 @@ fn is_placeholder(el: &Element) -> bool {
     matches!(&el.kind, ElementKind::Unsupported(what) if what == PLACEHOLDER)
 }
 
+// A continuation keeps the frame's declared height, but a child moved up on a page
+// break keeps its original distance to the bottom. Carry the shift between pages
+// with the pending elements, not as another child to measure or print.
+const FRAME_SHIFT: &str = "\u{0}FrameShift";
+
+fn fixed_frame_content(el: &Element) -> bool {
+    matches!(el.kind, ElementKind::Text(_) | ElementKind::Frame { .. })
+        && matches!(el.position_type, PositionType::Fix | PositionType::FixRelativeToTop)
+        && el.stretch_type == StretchType::NoStretch
+        && !el.print_when_detail_overflows
+}
+
+fn frame_children(elements: &[Element]) -> (&[Element], f32) {
+    match elements.split_last() {
+        Some((last, rest)) if matches!(&last.kind, ElementKind::Unsupported(name) if name == FRAME_SHIFT) => (rest, last.height),
+        _ => (elements, 0.0),
+    }
+}
+
 /// Moves elements up so the first one starts at the top; returns the offset removed.
 fn move_to_top(elements: &mut [Element]) -> f32 {
     let first = elements.iter().filter(|e| !is_placeholder(e)).map(|e| e.y).fold(f32::INFINITY, f32::min);
@@ -1940,6 +1959,7 @@ fn push_down(i: usize, elements: &[&Element], ey: &[f32], new_y: &mut [f32], mea
 /// below that height is not printed but returned as [`BandLayout::rest`], the way
 /// JasperReports splits a stretching band or frame across pages.
 fn layout_elements(le: &mut LayoutEnv, original: &[Element], design_h: f32, avail: Option<f32>) -> Result<BandLayout> {
+    let (original, _) = frame_children(original);
     let min_height = std::mem::take(&mut le.min_height);
     // 0. Pick each element's conditional-style variant.
     let mut resolved: Vec<(std::borrow::Cow<Element>, Option<bool>)> = Vec::with_capacity(original.len());
@@ -2113,7 +2133,10 @@ fn layout_elements(le: &mut LayoutEnv, original: &[Element], design_h: f32, avai
                     // the frame is as tall as they need plus that padding (JRFillFrame).
                     let (top, bottom) = (boxed.padding.top, boxed.padding.bottom);
                     let inner = layout_elements(le, children, (el.height - top - bottom).max(0.0), None)?;
-                    m.new_h = el.height.max(inner.height + top + bottom);
+                    // Moving the content up reduces the space the frame needs, down to
+                    // its declared height. The children still stretch by the same amount.
+                    let shift = frame_children(children).1;
+                    m.new_h = el.height.max(inner.height - shift + top + bottom);
                     printed_values.extend(inner.printed_values.iter().cloned());
                     returns.extend(inner.returns.iter().cloned());
                     m.children = Some(inner);
@@ -2496,9 +2519,19 @@ fn layout_elements(le: &mut LayoutEnv, original: &[Element], design_h: f32, avai
                         // By default the break has no borders. DrawBorders keeps both configured pens.
                         let draw_borders = element_group(el.key.as_deref()).2.is_some_and(|k| k.starts_with(DRAW_BORDERS));
                         if let Some(mut pending) = pending {
-                            // Jasper moves the pending children to the top and keeps the
-                            // frame's declared height.
-                            move_to_top(&mut pending);
+                            let moved = move_to_top(&mut pending);
+                            let (original, previous) = frame_children(children);
+                            let shift = previous + moved;
+                            // Only content continuing from fixed top positions has a common
+                            // offset. Reprints and children following the frame can set their
+                            // own origin at each break.
+                            if shift > 0.0 && !pending.is_empty() && original.iter().all(fixed_frame_content) {
+                                let mut marker = placeholder(el);
+                                marker.key = None;
+                                marker.kind = ElementKind::Unsupported(FRAME_SHIFT.to_string());
+                                marker.height = shift;
+                                pending.push(marker);
+                            }
                             let mut cont: Element = (*el).clone();
                             cont.print_when = None;
                             let mut cont_box = *boxed;

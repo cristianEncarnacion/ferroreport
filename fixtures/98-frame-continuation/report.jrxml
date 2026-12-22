@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" name="continued" pageWidth="200" pageHeight="284" columnWidth="160" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20">
+  <style name="B" isDefault="true" fontName="DejaVu Sans" fontSize="9"/>
+  <field name="text" class="java.lang.String"/>
+  <detail>
+    <band height="40">
+      <frame>
+        <reportElement x="0" y="1" width="160" height="38"/>
+        <box><pen lineWidth="1"/></box>
+        <textField isStretchWithOverflow="true">
+          <reportElement x="0" y="4" width="160" height="14"/>
+          <textFieldExpression><![CDATA[$F{text}]]></textFieldExpression>
+        </textField>
+      </frame>
+    </band>
+  </detail>
+</jasperReport>
