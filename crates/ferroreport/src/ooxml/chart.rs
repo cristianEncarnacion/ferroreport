@@ -175,14 +175,8 @@ fn series_xml(out: &mut String, c: &NativeChart, i: usize, s: &NativeSeries, dat
     }
     // Only pie sections are labeled: the category charts draw no value labels.
     if c.show_labels && c.kind == NativeKind::Pie {
-        let pie = c.kind == NativeKind::Pie;
-        let _ = write!(
-            out,
-            "<c:dLbls><c:showLegendKey val=\"0\"/><c:showVal val=\"{}\"/><c:showCatName val=\"0\"/><c:showSerName val=\"0\"/><c:showPercent val=\"{}\"/><c:showBubbleSize val=\"0\"/>{}</c:dLbls>",
-            !pie as u8,
-            pie as u8,
-            if pie { "<c:showLeaderLines val=\"1\"/>" } else { "" }
-        );
+        // The picture labels each section with its name, as `PieSectionLabelGenerator` does.
+        out.push_str("<c:dLbls><c:showLegendKey val=\"0\"/><c:showVal val=\"0\"/><c:showCatName val=\"1\"/><c:showSerName val=\"0\"/><c:showPercent val=\"0\"/><c:showBubbleSize val=\"0\"/><c:showLeaderLines val=\"1\"/></c:dLbls>");
     }
     let cats: Vec<&str> = c.categories.iter().map(String::as_str).collect();
     let format = c.number_format.as_deref().unwrap_or("General");

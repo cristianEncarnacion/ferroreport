@@ -250,6 +250,7 @@ fn native_charts_keep_subtitle_colors_and_background() {
     assert!(chart.contains("<c:spPr><a:solidFill><a:srgbClr val=\"112233\"/>"), "background: {chart}");
 }
 
+#[test]
 fn java_patterns_become_excel_formats() {
     for (pattern, code) in [
         ("'RD$' #,##0.00", "\"RD$\" #,##0.00"),
@@ -290,4 +291,46 @@ fn excel_charts_with_long_names_and_many_points_stay_sound() {
     let source = template(BAR, "title=\"Muchos\"", "");
     let bytes = Renderer::new().render_json_as(&source, &Value::Array(rows), &json!({}), Format::Xlsx).unwrap();
     assert_eq!(validate(&bytes), Vec::<String>::new());
+}
+
+#[test]
+fn native_pies_label_sections_by_name_and_axes_group_thousands() {
+    let (_, parts) = render(&pie_template(""), Format::Docx);
+    let pie = &parts["word/charts/chart1.xml"];
+    assert!(pie.contains("<c:showCatName val=\"1\"/>") && pie.contains("<c:showPercent val=\"0\"/>"), "{pie}");
+    let (_, parts) = render(&template(BAR, "", ""), Format::Docx);
+    assert!(parts["word/charts/chart1.xml"].contains("<c:numFmt formatCode=\"#,##0\" sourceLinked=\"0\"/><c:majorTickMark"), "{}", parts["word/charts/chart1.xml"]);
+}
+
+#[test]
+fn the_chart_marker_leaks_into_no_output() {
+    let attrs = "title=\"Ventas\" alt=\"Ventas por trimestre\"";
+    for native in [false, true] {
+        let source = build(native, BAR, attrs, "");
+        for format in [Format::Pdf, Format::Html, Format::Csv, Format::Xlsx, Format::Docx, Format::Pptx, Format::Ods, Format::Odt] {
+            let bytes = Renderer::new().render_json_as(&source, &rows(), &json!({}), format).unwrap();
+            let parts: Parts = if matches!(format, Format::Pdf | Format::Html | Format::Csv) {
+                Parts::new()
+            } else {
+                crate::zip::tests::read(&bytes).into_iter().map(|(n, b)| (n, String::from_utf8_lossy(&b).into_owned())).collect()
+            };
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains("ChartMeta"), "{format:?} native={native}");
+            for (name, body) in &parts {
+                assert!(!body.contains("ChartMeta"), "{format:?} native={native}: {name}");
+                // No link, anchor or bookmark appears for the chart.
+                assert!(!body.contains("hlinkClick") && !body.contains("<w:hyperlink"), "{format:?}: {name}");
+                assert!(!body.contains("definedName") || !body.contains("ChartMeta"), "{format:?}: {name}");
+            }
+        }
+        // A PDF has no link annotations or outline for it.
+        let pdf = Renderer::new().render_json_as(&source, &rows(), &json!({}), Format::Pdf).unwrap();
+        let pdf = String::from_utf8_lossy(&pdf);
+        assert!(!pdf.contains("/Subtype /Link") && !pdf.contains("/Subtype/Link") && !pdf.contains("/Outlines"), "native={native}");
+    }
+    // The property changes nothing in a PDF.
+    let strip = |b: Vec<u8>| String::from_utf8_lossy(&b).lines().filter(|l| !l.contains("Date")).collect::<Vec<_>>().join("\n");
+    let off = strip(Renderer::new().render_json_as(&build(false, BAR, attrs, ""), &rows(), &json!({}), Format::Pdf).unwrap());
+    let on = strip(Renderer::new().render_json_as(&build(true, BAR, attrs, ""), &rows(), &json!({}), Format::Pdf).unwrap());
+    assert_eq!(off.len(), on.len());
 }

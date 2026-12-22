@@ -296,7 +296,7 @@ fn native(ch: &ChartElement, data: &DataState, texts: &ChartTexts, currency: &st
         value_title: text(&texts.value_label),
         value_min: texts.value_min,
         value_max: texts.value_max,
-        number_format: excel_format(ch.value_format.as_deref(), currency),
+        number_format: excel_format(ch.value_format.as_deref(), currency).or_else(|| default_format(ch, data)),
         show_labels: ch.show_labels,
         show_lines: ch.show_lines,
         show_shapes: ch.show_shapes,
@@ -347,4 +347,16 @@ fn native(ch: &ChartElement, data: &DataState, texts: &ChartTexts, currency: &st
         });
     }
     Some(out)
+}
+
+/// The format of the value axis when the template gives none: the picture groups thousands and
+/// shows decimals only when the values need them.
+fn default_format(ch: &ChartElement, data: &DataState) -> Option<String> {
+    if ch.kind.is_pie() {
+        return None;
+    }
+    let values = data.values.values().copied();
+    let whole = values.clone().all(|v| v.fract() == 0.0);
+    let big = values.fold(0.0_f64, |m, v| m.max(v.abs())) >= 10.0;
+    Some(if whole || big { "#,##0" } else { "#,##0.00" }.to_string())
 }

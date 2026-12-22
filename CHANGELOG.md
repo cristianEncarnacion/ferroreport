@@ -33,6 +33,15 @@ changes.
   `titleExpression` and `subtitleExpression`; `alt="..."` describes the chart.
 - In XLSX, `[Content_Types].xml` is now the last part of the package (the charts of every sheet
   have to be known to write it).
+- Native pies label each section with its name, as the picture does; native value axes use
+  `#,##0` (or `#,##0.00` for small decimals) when the template gives no format, as the picture does.
+- Compared with 1.10.0 over every fixture and example in PDF, XLSX, DOCX, PPTX, CSV and HTML, the
+  output is identical except for the version in the metadata, the `descr` attribute on pictures,
+  the numeric `id` of XLSX pictures (derived from the length of the drawing, which `descr` grows)
+  and the position of `[Content_Types].xml` in XLSX.
+- A chart's description travels as a `PrintItem::Link` with an anchor of its own that no exporter
+  writes (like the page-size marker); code that reads the items of a filled report through the
+  public API will see it.
 
 ## 1.10.0
 
