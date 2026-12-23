@@ -37,7 +37,8 @@ since JasperReports finds them on its class path: the core jar has one for the i
 ("JasperReports Icons") that the iconlabel sample draws its icons in. (DejaVu, the font
 extension of jasperreports-fonts, is built into ferroreport.)
 
-Writes docs/samples.json and docs/samples.md.
+Writes docs/samples.json and docs/samples.md, and updates the sample summary in README.md
+from both generated JSON files.
 """
 import argparse
 import json
@@ -268,7 +269,7 @@ def main():
     ap.add_argument("--only", help="only templates whose path contains this")
     ap.add_argument("--out", default=str(ROOT / "target" / "samples"))
     ap.add_argument("--dpi", type=int, default=100)
-    ap.add_argument("--no-write", action="store_true", help="do not update docs/samples.json and docs/samples.md")
+    ap.add_argument("--no-write", action="store_true", help="do not update generated sample reports or README.md")
     args = ap.parse_args()
     # The Java runtime's logical fonts (SansSerif...) as on a stock Linux server: DejaVu.
     os.environ["FONTCONFIG_FILE"] = str(ROOT / "tools" / "oracle" / "fonts.conf")
@@ -372,6 +373,61 @@ def main():
     stem = "samples" if args.tag == ap.get_default("tag") else f"samples-{args.tag}"
     (ROOT / "docs" / f"{stem}.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False) + "\n")
     (ROOT / "docs" / f"{stem}.md").write_text(markdown(summary))
+
+    update_readme_summary()
+
+
+def update_readme_summary():
+    """Update the JasperReports sample counts in README.md from the generated JSON files."""
+    docs = ROOT / "docs"
+    summaries = [
+        json.loads((docs / "samples.json").read_text(encoding="utf-8")),
+        json.loads((docs / "samples-7.1.1.json").read_text(encoding="utf-8")),
+    ]
+
+    start_marker = "<!-- samples-summary:start -->"
+    end_marker = "<!-- samples-summary:end -->"
+
+    readme = ROOT / "README.md"
+    content = readme.read_text(encoding="utf-8")
+
+    if content.count(start_marker) != 1 or content.count(end_marker) != 1:
+        raise ValueError(
+            "README.md must contain exactly one pair of sample summary markers"
+        )
+
+    start = content.index(start_marker)
+    end = content.index(end_marker)
+
+    if start >= end:
+        raise ValueError("README.md sample summary markers are out of order")
+
+    six, seven = summaries
+
+    if (six["jasperreports"], seven["jasperreports"]) != ("6.20.6", "7.1.1"):
+        raise ValueError("Unexpected JasperReports versions in sample summaries")
+
+    lines = [
+        "| Result | 6.20.6 | 7.1.1 |",
+        "|---|---:|---:|",
+        f"| The same pages | {six['same']} | {seven['same']} |",
+        f"| Both render it, the pages differ | {six['differs']} | {seven['differs']} |",
+        f"| ferroreport refuses it or fails on it | {six['not_rendered']} | {seven['not_rendered']} |",
+        "| JasperReports cannot render it from rows and parameters alone (it needs the sample's Java objects, a database connection or other files), so there is nothing to compare | "
+        f"{six['no_reference']} | {seven['no_reference']} |",
+        "",
+        f"So {six['same']} of the {six['compared']} 6.20.6 samples that can be compared come out the same, and "
+        f"{seven['same']} of the {seven['compared']} 7.1.1",
+        "ones (JasperReports 6.20.6 runs on Java 17 there, where its Groovy works).",
+    ]
+
+    replacement = "\n".join(lines)
+
+    start += len(start_marker)
+
+    content = content[:start] + "\n" + replacement + "\n" + content[end:]
+
+    readme.write_text(content, encoding="utf-8")
 
 
 def markdown(s):

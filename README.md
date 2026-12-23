@@ -801,19 +801,19 @@ same way. They exist to show every feature of JasperReports, one per sample: cha
 kind, maps, PDF forms, Java scriptlets, queries through a live database connection. Both the
 6.20.6 samples (JRXML 6) and the 7.1.1 samples (JRXML 7, rendered by JasperReports 7.1.1) are
 checked.
-
+<!-- samples-summary:start -->
 | Result | 6.20.6 | 7.1.1 |
-|---|---|---|
+|---|---:|---:|
 | The same pages | 45 | 77 |
-| Both render it, the pages differ | 37 | 16 |
-| ferroreport refuses it or fails on it | 6 | 8 |
+| Both render it, the pages differ | 38 | 16 |
+| ferroreport refuses it or fails on it | 5 | 8 |
 | JasperReports cannot render it from rows and parameters alone (it needs the sample's Java objects, a database connection or other files), so there is nothing to compare | 52 | 70 |
 
 So 45 of the 88 6.20.6 samples that can be compared come out the same, and 77 of the 101 7.1.1
-ones (JasperReports 6.20.6 runs on Java 17 there, where its Groovy works). [Every 6.20.6 template with its result and the reason](docs/samples.md), and [every
-7.1.1 one](docs/samples-7.1.1.md). Charts are drawn as JasperReports 7.1 draws them: 21 of the
-24 7.1.1 chart samples are the same (not the one with a chart customizer, the meter, whose value
-label lands a fraction of a point off, and one page of the time period bar chart), while against 6.20.6, whose JFreeChart
+ones (JasperReports 6.20.6 runs on Java 17 there, where its Groovy works).
+<!-- samples-summary:end -->
+
+[Every 6.20.6 template with its result and the reason](docs/samples.md), and [every 7.1.1 one](docs/samples-7.1.1.md). Charts are drawn as JasperReports 7.1 draws them: 21 of the 24 7.1.1 chart samples are the same (not the one with a chart customizer, the meter, whose value label lands a fraction of a point off, and one page of the time period bar chart), while against 6.20.6, whose JFreeChart
 frames legends and draws 3D charts, all 24 still differ. The rest are elements that are
 not supported (maps, custom components), PDF form
 fields, whose look is close but not the same, and expressions that call the sample's own Java
