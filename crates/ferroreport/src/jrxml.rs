@@ -3062,10 +3062,11 @@ impl Parser {
                 .and_then(|v| Tag::parse(&v)),
             // ElementGroupBottom is ContainerBottom with the group's growth (model::ELEMENT_GROUP).
             key,
-            x: num("x")?,
+            // A break is a line across the page (JRBaseBreak).
+            x: if kind == "break" { 0.0 } else { num("x")? },
             y: num("y")?,
             width: num("width")?,
-            height: num("height")?,
+            height: if kind == "break" { 1.0 } else { num("height")? },
             position_type: match re.attr("positionType") {
                 Some("Float") => PositionType::Float,
                 Some("FixRelativeToBottom") => PositionType::FixRelativeToBottom,
@@ -3643,7 +3644,6 @@ impl Parser {
             }
             "crosstab" => ElementKind::Crosstab(Box::new(self.crosstab(n)?)),
             "break" => {
-                self.warnings.push("page breaks (<break>) are applied after the band that contains them".into());
                 if attr(n, &["type"]) == Some("Column") {
                     ElementKind::ColumnBreak
                 } else {

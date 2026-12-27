@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" name="html-list-text" pageWidth="300" pageHeight="800" columnWidth="260" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20">
+	<style name="Base" isDefault="true" fontName="DejaVu Sans" fontSize="8"/>
+	<field name="n" class="java.lang.Integer"/>
+	<field name="html" class="java.lang.String"/>
+	<detail>
+		<band height="16">
+			<textField><reportElement x="0" y="0" width="20" height="12"/><textFieldExpression><![CDATA[$F{n} + "."]]></textFieldExpression></textField>
+			<textField isStretchWithOverflow="true"><reportElement x="25" y="0" width="235" height="14"/><textElement markup="html"/><textFieldExpression><![CDATA[$F{html}]]></textFieldExpression></textField>
+		</band>
+	</detail>
+	<summary>
+		<band height="30">
+			<textField><reportElement x="25" y="2" width="235" height="22"/><textElement markup="html"/><textFieldExpression><![CDATA["<ul><li>cut one</li><li>cut two</li><li>cut three</li></ul>"]]></textFieldExpression></textField>
+		</band>
+	</summary>
+</jasperReport>

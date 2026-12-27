@@ -1,0 +1,207 @@
+[
+ {
+  "kind": "column break",
+  "band": "row",
+  "n": 1
+ },
+ {
+  "kind": "column break",
+  "band": "column",
+  "n": 2
+ },
+ {
+  "kind": "column break",
+  "band": "row",
+  "n": 3
+ },
+ {
+  "kind": "in the last one",
+  "band": "row",
+  "n": 4
+ },
+ {
+  "kind": "in the last one",
+  "band": "row",
+  "n": 5
+ },
+ {
+  "kind": "in the last one",
+  "band": "row",
+  "n": 6
+ },
+ {
+  "kind": "in the last one",
+  "band": "row",
+  "n": 7
+ },
+ {
+  "kind": "in the last one",
+  "band": "column",
+  "n": 8
+ },
+ {
+  "kind": "in the last one",
+  "band": "row",
+  "n": 9
+ },
+ {
+  "kind": "in the last one",
+  "band": "row",
+  "n": 10
+ },
+ {
+  "kind": "in the last one",
+  "band": "column",
+  "n": 11
+ },
+ {
+  "kind": "in the last one",
+  "band": "row",
+  "n": 12
+ },
+ {
+  "kind": "page break",
+  "band": "row",
+  "n": 13
+ },
+ {
+  "kind": "page break",
+  "band": "page",
+  "n": 14
+ },
+ {
+  "kind": "page break",
+  "band": "row",
+  "n": 15
+ },
+ {
+  "kind": "page break",
+  "band": "row",
+  "n": 16
+ },
+ {
+  "kind": "page break",
+  "band": "row",
+  "n": 17
+ },
+ {
+  "kind": "page break",
+  "band": "row",
+  "n": 18
+ },
+ {
+  "kind": "page break",
+  "band": "row",
+  "n": 19
+ },
+ {
+  "kind": "page break",
+  "band": "page",
+  "n": 20
+ },
+ {
+  "kind": "page break",
+  "band": "row",
+  "n": 21
+ },
+ {
+  "kind": "at the top",
+  "band": "column top",
+  "n": 22
+ },
+ {
+  "kind": "at the top",
+  "band": "page top",
+  "n": 23
+ },
+ {
+  "kind": "at the top",
+  "band": "row",
+  "n": 24
+ },
+ {
+  "kind": "at the top",
+  "band": "column top",
+  "n": 25
+ },
+ {
+  "kind": "at the top",
+  "band": "row",
+  "n": 26
+ },
+ {
+  "kind": "at the top",
+  "band": "page top",
+  "n": 27
+ },
+ {
+  "kind": "at the top",
+  "band": "row",
+  "n": 28
+ },
+ {
+  "kind": "ends",
+  "band": "row",
+  "n": 29
+ },
+ {
+  "kind": "ends",
+  "band": "column end",
+  "n": 30
+ },
+ {
+  "kind": "ends",
+  "band": "row",
+  "n": 31
+ },
+ {
+  "kind": "ends",
+  "band": "page end",
+  "n": 32
+ },
+ {
+  "kind": "ends",
+  "band": "row",
+  "n": 33
+ },
+ {
+  "kind": "both",
+  "band": "row",
+  "n": 34
+ },
+ {
+  "kind": "both",
+  "band": "both",
+  "n": 35
+ },
+ {
+  "kind": "both",
+  "band": "row",
+  "n": 36
+ },
+ {
+  "kind": "page break first",
+  "band": "page",
+  "n": 37
+ },
+ {
+  "kind": "page break first",
+  "band": "row",
+  "n": 38
+ },
+ {
+  "kind": "page break first",
+  "band": "row",
+  "n": 39
+ },
+ {
+  "kind": "group bands",
+  "band": "row",
+  "n": 40
+ },
+ {
+  "kind": "last",
+  "band": "row",
+  "n": 41
+ }
+]

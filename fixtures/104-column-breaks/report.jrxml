@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" name="column-breaks" pageWidth="300" pageHeight="140" columnCount="2" columnWidth="135" columnSpacing="10" leftMargin="10" rightMargin="10" topMargin="10" bottomMargin="10">
+	<style name="Base" isDefault="true" fontName="DejaVu Sans" fontSize="8"/>
+	<field name="kind" class="java.lang.String"/>
+	<field name="band" class="java.lang.String"/>
+	<field name="n" class="java.lang.Integer"/>
+	<group name="Kind" isStartNewPage="true">
+		<groupExpression><![CDATA[$F{kind}]]></groupExpression>
+		<groupHeader>
+		<band height="12">
+			<printWhenExpression><![CDATA[!$F{kind}.equals("at the top")]]></printWhenExpression>
+			<textField><reportElement x="0" y="0" width="135" height="12"/><textFieldExpression><![CDATA[$F{kind}]]></textFieldExpression></textField>
+		</band>
+		<band height="34">
+			<printWhenExpression><![CDATA[$F{kind}.equals("group bands")]]></printWhenExpression>
+			<staticText><reportElement x="0" y="0" width="135" height="12"/><text><![CDATA[group header]]></text></staticText>
+			<break type="Column"><reportElement x="0" y="14" width="135" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="18" width="135" height="12"/><text><![CDATA[its other half]]></text></staticText>
+		</band>
+		</groupHeader>
+		<groupFooter>
+		<band height="34">
+			<printWhenExpression><![CDATA[$F{kind}.equals("group bands")]]></printWhenExpression>
+			<staticText><reportElement x="0" y="0" width="135" height="12"/><text><![CDATA[group footer]]></text></staticText>
+			<break type="Column"><reportElement x="0" y="14" width="135" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="18" width="135" height="12"/><text><![CDATA[its other half]]></text></staticText>
+		</band>
+		</groupFooter>
+	</group>
+	<pageHeader>
+		<band height="12">
+			<textField><reportElement x="0" y="0" width="130" height="12"/><textFieldExpression><![CDATA["page header " + $V{PAGE_NUMBER}]]></textFieldExpression></textField>
+		</band>
+	</pageHeader>
+	<columnHeader>
+		<band height="12">
+			<textField><reportElement x="0" y="0" width="135" height="12"/><textFieldExpression><![CDATA["column " + $V{COLUMN_NUMBER}]]></textFieldExpression></textField>
+		</band>
+	</columnHeader>
+	<detail>
+		<band height="12">
+			<printWhenExpression><![CDATA[$F{band}.equals("row")]]></printWhenExpression>
+			<textField><reportElement x="0" y="0" width="135" height="12"/><textFieldExpression><![CDATA["row " + $F{n}]]></textFieldExpression></textField>
+		</band>
+		<band height="36">
+			<printWhenExpression><![CDATA[$F{band}.equals("column")]]></printWhenExpression>
+			<staticText><reportElement x="0" y="0" width="135" height="12"/><text><![CDATA[above]]></text></staticText>
+			<break type="Column"><reportElement x="0" y="14" width="135" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="18" width="135" height="12"/><text><![CDATA[next column]]></text></staticText>
+		</band>
+		<band height="36">
+			<printWhenExpression><![CDATA[$F{band}.equals("page")]]></printWhenExpression>
+			<staticText><reportElement x="0" y="0" width="135" height="12"/><text><![CDATA[above]]></text></staticText>
+			<break><reportElement x="0" y="14" width="135" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="18" width="135" height="12"/><text><![CDATA[next page]]></text></staticText>
+		</band>
+		<band height="16">
+			<printWhenExpression><![CDATA[$F{band}.equals("column top")]]></printWhenExpression>
+			<break type="Column"><reportElement x="0" y="0" width="135" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="4" width="135" height="12"/><text><![CDATA[column break above]]></text></staticText>
+		</band>
+		<band height="16">
+			<printWhenExpression><![CDATA[$F{band}.equals("page top")]]></printWhenExpression>
+			<break><reportElement x="0" y="0" width="135" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="4" width="135" height="12"/><text><![CDATA[page break above]]></text></staticText>
+		</band>
+		<band height="20">
+			<printWhenExpression><![CDATA[$F{band}.equals("column end")]]></printWhenExpression>
+			<staticText><reportElement x="0" y="0" width="135" height="12"/><text><![CDATA[a column ends]]></text></staticText>
+			<break type="Column"><reportElement x="0" y="14" width="135" height="1"></reportElement></break>
+		</band>
+		<band height="20">
+			<printWhenExpression><![CDATA[$F{band}.equals("page end")]]></printWhenExpression>
+			<staticText><reportElement x="0" y="0" width="135" height="12"/><text><![CDATA[a page ends]]></text></staticText>
+			<break><reportElement x="0" y="14" width="135" height="1"></reportElement></break>
+		</band>
+		<band height="50">
+			<printWhenExpression><![CDATA[$F{band}.equals("both")]]></printWhenExpression>
+			<staticText><reportElement x="0" y="0" width="135" height="12"/><text><![CDATA[one]]></text></staticText>
+			<break type="Column"><reportElement x="0" y="12" width="135" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="14" width="135" height="12"/><text><![CDATA[two]]></text></staticText>
+			<break><reportElement x="0" y="28" width="135" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="34" width="135" height="12"/><text><![CDATA[three]]></text></staticText>
+		</band>
+	</detail>
+	<columnFooter>
+		<band height="12">
+			<textField><reportElement x="0" y="0" width="135" height="12"/><textFieldExpression><![CDATA["column footer, " + $V{COLUMN_COUNT} + " rows"]]></textFieldExpression></textField>
+		</band>
+	</columnFooter>
+	<pageFooter>
+		<band height="12">
+			<textField><reportElement x="0" y="0" width="130" height="12"/><textFieldExpression><![CDATA["page footer, " + $V{PAGE_COUNT} + " rows"]]></textFieldExpression></textField>
+		</band>
+	</pageFooter>
+	<summary>
+		<band height="36">
+			<staticText><reportElement x="0" y="0" width="130" height="12"/><text><![CDATA[summary]]></text></staticText>
+			<break type="Column"><reportElement x="0" y="14" width="280" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="18" width="130" height="12"/><text><![CDATA[its other half]]></text></staticText>
+		</band>
+	</summary>
+</jasperReport>

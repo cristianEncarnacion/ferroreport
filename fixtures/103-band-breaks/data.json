@@ -1,0 +1,272 @@
+[
+ {
+  "kind": "middle",
+  "band": "row",
+  "n": 1,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "middle",
+  "band": "middle",
+  "n": 2,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "middle",
+  "band": "row",
+  "n": 3,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "twice",
+  "band": "row",
+  "n": 4,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "twice",
+  "band": "twice",
+  "n": 5,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "twice",
+  "band": "row",
+  "n": 6,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "stretch",
+  "band": "row",
+  "n": 7,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "stretch",
+  "band": "stretch",
+  "n": 8,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "stretch",
+  "band": "row",
+  "n": 9,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "frame",
+  "band": "row",
+  "n": 10,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "frame",
+  "band": "frame",
+  "n": 11,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "frame",
+  "band": "row",
+  "n": 12,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "top",
+  "band": "row",
+  "n": 13,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "top",
+  "band": "top",
+  "n": 14,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "top",
+  "band": "row",
+  "n": 15,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "end",
+  "band": "row",
+  "n": 16,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "end",
+  "band": "end",
+  "n": 17,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "end",
+  "band": "row",
+  "n": 18,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "space",
+  "band": "row",
+  "n": 19,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "space",
+  "band": "space",
+  "n": 20,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "space",
+  "band": "row",
+  "n": 21,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "bottom",
+  "band": "row",
+  "n": 22,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "bottom",
+  "band": "bottom",
+  "n": 23,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "bottom",
+  "band": "row",
+  "n": 24,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "never",
+  "band": "row",
+  "n": 25,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "never",
+  "band": "never",
+  "n": 26,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "never",
+  "band": "row",
+  "n": 27,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "adjacent",
+  "band": "row",
+  "n": 28,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "adjacent",
+  "band": "adjacent",
+  "n": 29,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "adjacent",
+  "band": "row",
+  "n": 30,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "prevent",
+  "band": "row",
+  "n": 31,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "prevent",
+  "band": "prevent",
+  "n": 32,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "prevent",
+  "band": "row",
+  "n": 33,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "again",
+  "band": "row",
+  "n": 34,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "again",
+  "band": "again",
+  "n": 35,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "again",
+  "band": "row",
+  "n": 36,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "tall",
+  "band": "row",
+  "n": 37,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "tall",
+  "band": "tall",
+  "n": 38,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "tall",
+  "band": "row",
+  "n": 39,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "top of a page",
+  "band": "top",
+  "n": 40,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "top of a page",
+  "band": "row",
+  "n": 41,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "group bands",
+  "band": "row",
+  "n": 42,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "group bands",
+  "band": "row",
+  "n": 43,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "last",
+  "band": "row",
+  "n": 44,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ },
+ {
+  "kind": "last",
+  "band": "end",
+  "n": 45,
+  "long": "a text that takes several lines in its narrow box and grows down over the break"
+ }
+]

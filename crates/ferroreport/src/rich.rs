@@ -82,22 +82,65 @@ pub struct Para {
 const LIST_INDENT: f32 = 50.0;
 const MARKER_GAP: f32 = 10.0;
 
+/// The indent of a [`Para`] that is no line of a list but the line break before an item, or
+/// after a list: JasperReports has none there in its text and adds it when it exports it.
+const LIST_BREAK: f32 = -1.0;
+/// The same, for the line break that ends the outermost list.
+const LIST_END: f32 = -2.0;
+
 /// Exporters that use the cell text need the labels the PDF draws separately.
 /// Insert them after clipping, in the style of the first character of the item.
 /// Offsets in runs and paragraph starts are byte offsets, including for the bullet.
-pub(crate) fn export_lists(text: String, mut runs: Vec<Run>, paras: &[Para]) -> (String, Vec<Run>) {
+/// As JasperReports writes them (`JRStyledTextUtil.getIndentedBulletText`): four spaces a level
+/// before each item, and before the text of an item that goes on after a list inside it; other
+/// lines of an item are not indented; a text that starts with an item starts with a line break.
+/// Each item is a run of its own, from the line break before it.
+pub(crate) fn export_lists(text: String, runs: Vec<Run>, paras: &[Para]) -> (String, Vec<Run>) {
     const SPACES_PER_LEVEL: usize = 4;
     if paras.is_empty() {
         return (text, runs);
     }
     let mut out = String::with_capacity(text.len());
-    let mut labels = paras.iter().filter(|p| p.start < text.len()).peekable();
+    let mut split: Vec<Run> = Vec::with_capacity(runs.len());
+    let mut lines = paras.iter().filter(|p| p.start < text.len()).peekable();
     let mut from = 0;
-    for run in &mut runs {
-        run.start += out.len() - from;
-        while let Some(p) = labels.next_if(|p| p.start < run.end) {
+    let mut indent = 0.0;
+    // Where the run being written starts, and where the line after a break of its own does.
+    let mut start = 0;
+    let mut broken = None;
+    let end_run = |split: &mut Vec<Run>, start: &mut usize, end: usize, style: &RunStyle| {
+        if *start < end {
+            split.push(Run { start: *start, end, style: style.clone() });
+            *start = end;
+        }
+    };
+    for run in &runs {
+        while let Some(p) = lines.next_if(|p| p.start < run.end) {
             out.push_str(&text[from..p.start]);
             from = p.start;
+            if p.indent < 0.0 {
+                end_run(&mut split, &mut start, out.len(), &run.style);
+                broken = Some(p.start + 1);
+                if p.indent == LIST_END {
+                    indent = 0.0;
+                }
+                // Last of what is printed, JasperReports has a line break of its own there too.
+                if p.indent == LIST_END && p.start + 1 == text.len() {
+                    out.push('\n');
+                }
+                continue;
+            }
+            let goes_on = p.marker.is_none() && p.indent >= indent;
+            indent = p.indent;
+            if goes_on {
+                continue;
+            }
+            if broken != Some(p.start) {
+                end_run(&mut split, &mut start, out.len(), &run.style);
+            }
+            if p.start == 0 && !text.starts_with('\n') {
+                out.push('\n');
+            }
             let level = (p.indent / LIST_INDENT).round() as usize;
             out.extend(std::iter::repeat_n(' ', level * SPACES_PER_LEVEL));
             if let Some(label) = &p.marker {
@@ -105,10 +148,17 @@ pub(crate) fn export_lists(text: String, mut runs: Vec<Run>, paras: &[Para]) -> 
                 out.push(' ');
             }
         }
-        run.end += out.len() - from;
+        // The line break before an item goes with the item, whatever its style.
+        let breaks =
+            text[from..run.end] == *"\n" && paras.iter().any(|p| p.indent < 0.0 && p.start == from && from + 1 < text.len());
+        out.push_str(&text[from..run.end]);
+        from = run.end;
+        if !breaks {
+            end_run(&mut split, &mut start, out.len(), &run.style);
+        }
     }
     out.push_str(&text[from..]);
-    (out, runs)
+    (out, split)
 }
 
 impl StyledText {
@@ -417,6 +467,74 @@ pub fn parse(src: &str, base: &RunStyle, markup: Markup) -> StyledText {
     }
 }
 
+/// An open HTML list.
+struct List {
+    /// `<ol>`, else `<ul>`.
+    ordered: bool,
+    /// The number of its next item (`start`).
+    next: i32,
+    /// How its items are numbered (`type`): `1`, `a`, `A`, `i` or `I`.
+    kind: char,
+}
+
+impl List {
+    /// The number of an item as the list writes it (JRStringUtil's letter and Roman numerals).
+    fn number(&self, n: i32) -> String {
+        match self.kind {
+            'a' | 'A' if n > 0 => {
+                let (mut n, mut letters) = (n as u32, Vec::new());
+                while n > 0 {
+                    letters.push(b'A' + ((n - 1) % 26) as u8);
+                    n = (n - 1) / 26;
+                }
+                let letters: String = letters.iter().rev().map(|&b| b as char).collect();
+                if self.kind == 'a' {
+                    letters.to_lowercase()
+                } else {
+                    letters
+                }
+            }
+            'i' | 'I' if (1..4000).contains(&n) => {
+                const DIGITS: [(i32, &str); 13] = [
+                    (1000, "M"),
+                    (900, "CM"),
+                    (500, "D"),
+                    (400, "CD"),
+                    (100, "C"),
+                    (90, "XC"),
+                    (50, "L"),
+                    (40, "XL"),
+                    (10, "X"),
+                    (9, "IX"),
+                    (5, "V"),
+                    (4, "IV"),
+                    (1, "I"),
+                ];
+                let (mut n, mut roman) = (n, String::new());
+                for (value, digits) in DIGITS {
+                    while n >= value {
+                        roman.push_str(digits);
+                        n -= value;
+                    }
+                }
+                if self.kind == 'i' {
+                    roman.to_lowercase()
+                } else {
+                    roman
+                }
+            }
+            _ => n.to_string(),
+        }
+    }
+}
+
+/// Adds a line of a list item, unless the item starts there.
+fn list_line(paras: &mut Vec<Para>, line: Para) {
+    if paras.last().is_none_or(|p| p.start < line.start) {
+        paras.push(line);
+    }
+}
+
 /// Where HTML text breaks lines, as JasperReports' `HtmlEditorKitMarkupProcessor` breaks the
 /// paragraphs Swing's `HTMLDocument` makes of it (6.20.6 and 7.1.1). A paragraph is a `<p>`, a
 /// `<div>`'s content, a list item, or the text between them, and holds leaves: runs of text
@@ -517,8 +635,7 @@ fn parse_markup(src: &str, base: &RunStyle, markup: Markup) -> Option<StyledText
     };
     let mut rest = src;
     let mut last_space = true;
-    // Open HTML lists: ordered, and the number of their next item.
-    let mut lists: Vec<(bool, u32)> = Vec::new();
+    let mut lists: Vec<List> = Vec::new();
     let mut paras: Vec<Para> = Vec::new();
     // Where HTML puts line breaks, as JasperReports does (HtmlEditorKitMarkupProcessor, over
     // the paragraphs Swing's HTMLDocument makes of the HTML): see `Flow`.
@@ -571,6 +688,11 @@ fn parse_markup(src: &str, base: &RunStyle, markup: Markup) -> Option<StyledText
                 if flow.content() {
                     push_text(&mut text, &mut runs, "\n", &style);
                 }
+                if !lists.is_empty() && text.ends_with('\n') {
+                    // A line of a list item that is not its first keeps its indent.
+                    let indent = LIST_INDENT * lists.len() as f32;
+                    list_line(&mut paras, Para { start: text.len(), indent, marker: None });
+                }
                 push_text(&mut text, &mut runs, &decoded, &style);
                 kept = text.trim_end_matches(' ').len();
                 continue;
@@ -599,7 +721,7 @@ fn parse_markup(src: &str, base: &RunStyle, markup: Markup) -> Option<StyledText
                 }
                 if !lists.is_empty() {
                     // A line break inside a list item keeps its indent.
-                    paras.push(Para { start: text.len(), indent, marker: None });
+                    list_line(&mut paras, Para { start: text.len(), indent, marker: None });
                 }
                 last_space = true;
                 continue;
@@ -621,11 +743,15 @@ fn parse_markup(src: &str, base: &RunStyle, markup: Markup) -> Option<StyledText
                     kept = text.len();
                 }
                 if !text.ends_with('\n') && !text.is_empty() {
+                    paras.push(Para { start: text.len(), indent: LIST_BREAK, marker: None });
                     line_break(&mut text, &mut runs, &style);
                     list_end = Some(text.len());
                 }
                 if matches!(t.name.as_str(), "ul" | "ol") {
                     lists.pop();
+                    if let Some(end) = paras.last_mut().filter(|p| lists.is_empty() && p.indent == LIST_BREAK) {
+                        end.indent = LIST_END;
+                    }
                 }
                 last_space = true;
             }
@@ -658,9 +784,15 @@ fn parse_markup(src: &str, base: &RunStyle, markup: Markup) -> Option<StyledText
                     kept = text.len();
                 }
                 if !text.is_empty() && !text.ends_with('\n') {
+                    paras.push(Para { start: text.len(), indent: LIST_BREAK, marker: None });
                     line_break(&mut text, &mut runs, &style);
                 }
-                lists.push((t.name == "ol", 1));
+                let attr = |name: &str| t.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim());
+                lists.push(List {
+                    ordered: t.name == "ol",
+                    next: attr("start").and_then(|v| v.parse().ok()).unwrap_or(1),
+                    kind: attr("type").and_then(|v| v.chars().next().filter(|_| v.len() == 1)).unwrap_or('1'),
+                });
                 last_space = true;
             }
             "li" => {
@@ -669,18 +801,23 @@ fn parse_markup(src: &str, base: &RunStyle, markup: Markup) -> Option<StyledText
                     kept = text.len();
                 }
                 if !text.is_empty() && !text.ends_with('\n') {
+                    if html {
+                        paras.push(Para { start: text.len(), indent: LIST_BREAK, marker: None });
+                    }
                     line_break(&mut text, &mut runs, &style);
                 }
                 if html {
                     // The item's number or bullet hangs to the left of its indented text.
                     let marker = match lists.last_mut() {
-                        Some((true, n)) => {
-                            *n += 1;
-                            format!("{}.", *n - 1)
+                        Some(list) if list.ordered => {
+                            list.next = list.next.saturating_add(1);
+                            format!("{}.", list.number(list.next - 1))
                         }
                         _ => "\u{2022}".to_string(),
                     };
                     let level = lists.len().max(1) as f32;
+                    // An item with nothing in it is not printed: the one after it takes its place.
+                    paras.retain(|p| p.start < text.len());
                     paras.push(Para { start: text.len(), indent: LIST_INDENT * level, marker: Some(marker) });
                 } else {
                     push_text(&mut text, &mut runs, "\u{2022} ", &style);
@@ -1648,6 +1785,49 @@ mod tests {
             back: None,
             script: Script::Normal,
         }
+    }
+
+    /// The text JasperReports exports for an HTML text, its runs apart.
+    fn exported(html: &str) -> Vec<String> {
+        let st = parse(html, &base(), Markup::Html);
+        let (text, runs) = export_lists(st.text, st.runs, &st.paras);
+        assert_eq!(runs.iter().map(|r| &text[r.start..r.end]).collect::<String>(), text);
+        runs.iter().map(|r| text[r.start..r.end].to_string()).collect()
+    }
+
+    #[test]
+    fn lists_are_exported_as_jasperreports_exports_them() {
+        // An empty line before a list that starts the text, each item a run with its line break.
+        assert_eq!(exported("<ul><li>one</li><li>two</li></ul>"), ["\n    \u{2022} one", "\n    \u{2022} two"]);
+        assert_eq!(exported("a<ul><li>one</li></ul>b"), ["a", "\n    \u{2022} one", "\nb"]);
+        // A line break of the text is not repeated, and stays with the text before.
+        assert_eq!(exported("x<br/><ul><li>a</li></ul>"), ["x\n", "    \u{2022} a"]);
+        // The lines of an item after the first are not indented, but its text after a list in
+        // it is.
+        assert_eq!(exported("<ul><li>a<br/>b</li></ul>"), ["\n    \u{2022} a\nb"]);
+        assert_eq!(
+            exported("<ol><li>one<ul><li>in</li></ul>more</li></ol>"),
+            ["\n    1. one", "\n        \u{2022} in", "\n    more"]
+        );
+        // The line break of an item goes with it whatever its style.
+        assert_eq!(exported("<ul><li>a</li><li><b>b</b> c</li></ul>"), ["\n    \u{2022} a", "\n    \u{2022} b", " c"]);
+        // An empty item prints nothing; the line that ends a list is there twice at the end.
+        assert_eq!(exported("<ul><li></li><li>b</li></ul>"), ["\n    \u{2022} b"]);
+        assert_eq!(exported("<ul><li>a</li></ul><p></p>").concat(), "\n    \u{2022} a\n\n");
+    }
+
+    #[test]
+    fn ordered_lists_start_and_count_as_they_say() {
+        let numbers = |list: &str| exported(&format!("<ol {list}><li>x</li><li>x</li></ol>")).concat().replace([' ', 'x'], "");
+        assert_eq!(numbers(""), "\n1.\n2.");
+        assert_eq!(numbers("start=\"9\""), "\n9.\n10.");
+        assert_eq!(numbers("type=\"a\" start=\"26\""), "\nz.\naa.");
+        assert_eq!(numbers("type=\"A\""), "\nA.\nB.");
+        assert_eq!(numbers("type=\"i\" start=\"3\""), "\niii.\niv.");
+        assert_eq!(numbers("type=\"I\" start=\"1999\""), "\nMCMXCIX.\nMM.");
+        // What is out of range, or no number, is written as a number.
+        assert_eq!(numbers("type=\"i\" start=\"0\""), "\n0.\ni.");
+        assert_eq!(numbers("type=\"a\" start=\"x\""), "\na.\nb.");
     }
 
     #[test]

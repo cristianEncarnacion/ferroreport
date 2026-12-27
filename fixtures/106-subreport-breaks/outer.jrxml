@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" name="outer" pageWidth="280" pageHeight="800" columnWidth="280" leftMargin="0" rightMargin="0" topMargin="0" bottomMargin="0">
+	<style name="Base" isDefault="true" fontName="DejaVu Sans" fontSize="8"/>
+	<parameter name="rows" class="java.util.List"/>
+	<field name="n" class="java.lang.Integer"/>
+	<title>
+		<band height="12">
+			<staticText><reportElement x="0" y="0" width="130" height="12"/><text><![CDATA[outer title]]></text></staticText>
+		</band>
+	</title>
+	<detail>
+		<band height="28">
+			<textField><reportElement x="0" y="0" width="130" height="12"/><textFieldExpression><![CDATA["outer row " + $F{n}]]></textFieldExpression></textField>
+			<subreport><reportElement x="0" y="14" width="280" height="12"/>
+				<dataSourceExpression><![CDATA[new net.sf.jasperreports.engine.data.JRMapCollectionDataSource($P{rows})]]></dataSourceExpression>
+				<subreportExpression><![CDATA["breaks.jasper"]]></subreportExpression>
+			</subreport>
+		</band>
+	</detail>
+</jasperReport>

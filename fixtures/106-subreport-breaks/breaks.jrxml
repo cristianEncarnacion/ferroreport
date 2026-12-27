@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" name="breaks" pageWidth="280" pageHeight="800" columnWidth="280" leftMargin="0" rightMargin="0" topMargin="0" bottomMargin="0">
+	<style name="Base" isDefault="true" fontName="DejaVu Sans" fontSize="8"/>
+	<field name="kind" class="java.lang.String"/>
+	<field name="n" class="java.lang.Integer"/>
+	<title>
+		<band height="12">
+			<staticText><reportElement x="0" y="0" width="130" height="12"/><text><![CDATA[subreport title]]></text></staticText>
+		</band>
+	</title>
+	<pageHeader>
+		<band height="12">
+			<textField><reportElement x="0" y="0" width="200" height="12"/><textFieldExpression><![CDATA["sub page header " + $V{PAGE_NUMBER}]]></textFieldExpression></textField>
+		</band>
+	</pageHeader>
+	<columnHeader>
+		<band height="12">
+			<staticText><reportElement x="0" y="0" width="130" height="12"/><text><![CDATA[sub column header]]></text></staticText>
+		</band>
+	</columnHeader>
+	<detail>
+		<band height="12">
+			<printWhenExpression><![CDATA[$F{kind}.equals("row")]]></printWhenExpression>
+			<textField><reportElement x="0" y="0" width="130" height="12"/><textFieldExpression><![CDATA["sub row " + $F{n}]]></textFieldExpression></textField>
+		</band>
+		<band height="34">
+			<printWhenExpression><![CDATA[$F{kind}.equals("break")]]></printWhenExpression>
+			<staticText><reportElement x="0" y="0" width="130" height="12"/><text><![CDATA[sub above]]></text></staticText>
+			<break><reportElement x="0" y="14" width="280" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="18" width="130" height="12"/><text><![CDATA[sub below]]></text></staticText>
+		</band>
+		<band height="16">
+			<printWhenExpression><![CDATA[$F{kind}.equals("top")]]></printWhenExpression>
+			<break><reportElement x="0" y="0" width="280" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="4" width="130" height="12"/><text><![CDATA[under a break]]></text></staticText>
+		</band>
+		<band height="20">
+			<printWhenExpression><![CDATA[$F{kind}.equals("end")]]></printWhenExpression>
+			<staticText><reportElement x="0" y="0" width="130" height="12"/><text><![CDATA[ends in a break]]></text></staticText>
+			<break><reportElement x="0" y="14" width="280" height="1"></reportElement></break>
+		</band>
+	</detail>
+	<columnFooter>
+		<band height="12">
+			<textField><reportElement x="0" y="0" width="200" height="12"/><textFieldExpression><![CDATA["sub column footer " + $V{COLUMN_COUNT}]]></textFieldExpression></textField>
+		</band>
+	</columnFooter>
+	<pageFooter>
+		<band height="12">
+			<textField><reportElement x="0" y="0" width="200" height="12"/><textFieldExpression><![CDATA["sub page footer " + $V{PAGE_COUNT}]]></textFieldExpression></textField>
+		</band>
+	</pageFooter>
+</jasperReport>

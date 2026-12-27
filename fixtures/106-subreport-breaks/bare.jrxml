@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" name="bare" pageWidth="280" pageHeight="800" columnWidth="280" leftMargin="0" rightMargin="0" topMargin="0" bottomMargin="0">
+	<style name="Base" isDefault="true" fontName="DejaVu Sans" fontSize="8"/>
+	<field name="kind" class="java.lang.String"/>
+	<field name="n" class="java.lang.Integer"/>
+	<detail>
+		<band height="16">
+			<printWhenExpression><![CDATA[$F{kind}.equals("top")]]></printWhenExpression>
+			<break><reportElement x="0" y="0" width="280" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="4" width="130" height="12"/><text><![CDATA[top of the page]]></text></staticText>
+		</band>
+		<band height="12">
+			<printWhenExpression><![CDATA[$F{kind}.equals("row")]]></printWhenExpression>
+			<textField><reportElement x="0" y="0" width="130" height="12"/><textFieldExpression><![CDATA["bare row " + $F{n}]]></textFieldExpression></textField>
+		</band>
+	</detail>
+	<summary>
+		<band height="36">
+			<staticText><reportElement x="0" y="0" width="130" height="12"/><text><![CDATA[sub summary]]></text></staticText>
+			<break><reportElement x="0" y="14" width="280" height="1"></reportElement></break>
+			<staticText><reportElement x="0" y="18" width="130" height="12"/><text><![CDATA[its other half]]></text></staticText>
+		</band>
+	</summary>
+</jasperReport>

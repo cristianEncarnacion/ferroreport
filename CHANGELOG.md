@@ -10,6 +10,25 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
   ferroreport on each pull request and compares them (pages pixel by pixel, XLSX and CSV byte by
   byte). `tools/oracle/pom.xml` lists the jars, and `tools/compare.py --explain` names the words
   that moved.
+- **Page and column breaks** (`<break>`) end the page or column where they are, as in
+  JasperReports: what is under them in the band goes on the next one. Before, the whole band
+  printed and the page ended after it, and breaks in subreports did nothing. A break at the top of
+  a page does nothing, and a report without pages ignores them (#284).
+- **Table footers** that do not fit under the last row go on the next page without the column
+  header above them, and the column footer prints once before them (#286).
+- **Subreports and tables that start near the bottom of the page**, with room for their title or
+  headers but no row, print those and their footers there and go on on the next page, instead of
+  moving whole. `PAGE_NUMBER`, `PAGE_COUNT` and `COLUMN_COUNT` in a one-column subreport now
+  count its own pages; they stayed at the first one's (#283).
+- A band that ends at the bottom of the page with a subreport, a frame or a crosstab in it, and
+  space under it that does not fit, takes one page more, as in JasperReports (#285).
+- **HTML lists**: `type` (`a`, `A`, `i`, `I`) and `start` number ordered lists; the lines of an
+  item after its first keep its indent in the PDF; empty items print no bullet. In DOCX, ODT,
+  PPTX, CSV and XLSX their text is the one JasperReports writes: a list that starts a text comes
+  after a line break, and only the first line of an item is indented (#276).
+- When a title leaves no room for the page or column header, they start on the next page.
+- An element that stretches with its band ends, where the page cuts the band, as far above the cut
+  as it was designed above the band's bottom.
 
 ## 1.11.0
 

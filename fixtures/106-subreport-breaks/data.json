@@ -1,0 +1,126 @@
+[
+ {
+  "kind": "breaks",
+  "n": 1,
+  "rows": [
+   {
+    "kind": "row",
+    "n": 1
+   },
+   {
+    "kind": "break",
+    "n": 2
+   },
+   {
+    "kind": "row",
+    "n": 3
+   }
+  ]
+ },
+ {
+  "kind": "breaks",
+  "n": 2,
+  "rows": [
+   {
+    "kind": "row",
+    "n": 1
+   },
+   {
+    "kind": "top",
+    "n": 2
+   },
+   {
+    "kind": "top",
+    "n": 3
+   },
+   {
+    "kind": "row",
+    "n": 4
+   },
+   {
+    "kind": "end",
+    "n": 5
+   },
+   {
+    "kind": "row",
+    "n": 6
+   }
+  ]
+ },
+ {
+  "kind": "breaks",
+  "n": 3,
+  "rows": [
+   {
+    "kind": "row",
+    "n": 1
+   },
+   {
+    "kind": "row",
+    "n": 2
+   },
+   {
+    "kind": "end",
+    "n": 3
+   }
+  ]
+ },
+ {
+  "kind": "bare",
+  "n": 4,
+  "rows": [
+   {
+    "kind": "top",
+    "n": 1
+   },
+   {
+    "kind": "row",
+    "n": 2
+   },
+   {
+    "kind": "top",
+    "n": 3
+   },
+   {
+    "kind": "row",
+    "n": 4
+   }
+  ]
+ },
+ {
+  "kind": "bare2",
+  "n": 5,
+  "rows": [
+   {
+    "kind": "top",
+    "n": 1
+   },
+   {
+    "kind": "row",
+    "n": 2
+   }
+  ]
+ },
+ {
+  "kind": "outer",
+  "n": 6,
+  "rows": [
+   {
+    "kind": "row",
+    "n": 1
+   },
+   {
+    "kind": "break",
+    "n": 2
+   }
+  ],
+  "outer": [
+   {
+    "n": 1
+   },
+   {
+    "n": 2
+   }
+  ]
+ }
+]

@@ -319,6 +319,7 @@ impl<W: std::io::Write> FlowStream<W> {
         let forced = t.hints.as_ref().and_then(|h| h.list);
         let mut first = true;
         for pieces in office::styled_lines(t) {
+            // Among them the one before a list that starts the text (see `rich::export_lists`).
             if pieces.is_empty() {
                 continue;
             }

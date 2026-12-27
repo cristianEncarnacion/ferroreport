@@ -1,0 +1,82 @@
+[
+ {
+  "n": 1,
+  "html": "<ul><li>one</li><li>two</li></ul>"
+ },
+ {
+  "n": 2,
+  "html": "before<ul><li>one</li><li>two</li></ul>after"
+ },
+ {
+  "n": 3,
+  "html": "<p>before</p><ul><li>one</li></ul><p>after</p>"
+ },
+ {
+  "n": 4,
+  "html": "<ol><li>one</li><li>two</li><li>three</li></ol>"
+ },
+ {
+  "n": 5,
+  "html": "<ol start=\"3\"><li>three</li><li>four</li></ol>"
+ },
+ {
+  "n": 6,
+  "html": "<ol type=\"a\"><li>one</li><li>two</li></ol>"
+ },
+ {
+  "n": 7,
+  "html": "<ol type=\"A\" start=\"27\"><li>one</li><li>two</li></ol>"
+ },
+ {
+  "n": 8,
+  "html": "<ol type=\"i\"><li>one</li><li>two</li><li>three</li><li>four</li></ol>"
+ },
+ {
+  "n": 9,
+  "html": "<ol type=\"I\" start=\"9\"><li>nine</li><li>ten</li></ol>"
+ },
+ {
+  "n": 10,
+  "html": "<ul><li>one<ul><li>one, one</li><li>one, two</li></ul></li><li>two</li></ul>"
+ },
+ {
+  "n": 11,
+  "html": "<ol><li>one<ul><li>inner</li></ul>and more</li><li>two</li></ol>"
+ },
+ {
+  "n": 12,
+  "html": "<ul><li><ol><li>inner first</li></ol></li><li>two</li></ul>"
+ },
+ {
+  "n": 13,
+  "html": "<ul><li>one</li><ul><li>between items</li></ul><li>two</li></ul>"
+ },
+ {
+  "n": 14,
+  "html": "<ul><li><p>first paragraph</p><p>second paragraph</p></li><li>two</li></ul>"
+ },
+ {
+  "n": 15,
+  "html": "<ul><li>a line<br/>and another</li><li>two</li></ul>"
+ },
+ {
+  "n": 16,
+  "html": "<ul><li><b>bold</b> and plain</li><li>plain and <i>italic</i></li></ul>"
+ },
+ {
+  "n": 17,
+  "html": "<ul><li>one</li></ul><ol><li>a new list</li></ol>"
+ },
+ {
+  "n": 18,
+  "html": "<ul><li>one</li></ul>between<ul><li>two</li></ul>"
+ },
+ {
+  "n": 19,
+  "html": "<ol><li>one<ol><li>deeper<ol><li>deepest</li></ol></li></ol></li></ol>last"
+ },
+ {
+  "n": 20,
+  "html": "<ul><li></li><li>after an empty one</li></ul>"
+ }
+]

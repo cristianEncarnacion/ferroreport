@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" name="bare" pageWidth="280" pageHeight="800" columnWidth="280" leftMargin="0" rightMargin="0" topMargin="0" bottomMargin="0">
+	<style name="Base" isDefault="true" fontName="DejaVu Sans" fontSize="8"/>
+	<field name="n" class="java.lang.Integer"/>
+	<columnHeader>
+		<band height="12">
+			<staticText><reportElement x="0" y="0" width="130" height="12"/><text><![CDATA[sub column header]]></text></staticText>
+		</band>
+	</columnHeader>
+	<detail>
+		<band height="12">
+			<textField><reportElement x="0" y="0" width="130" height="12"/><textFieldExpression><![CDATA["sub row " + $F{n}]]></textFieldExpression></textField>
+		</band>
+	</detail>
+</jasperReport>
