@@ -30,8 +30,8 @@ await reports.Template("reports/sales.jrxml")
 
 ## Install
 
-**It is not on NuGet yet.** Until it is, use it from this repository's main
-branch (the first release with it comes after 1.12.0). Either reference the project:
+**It is not on NuGet yet.** Until it is, use it from this repository, at the tag of a release that
+has it (1.12.1 or later). Either reference the project:
 
 ```sh
 git clone https://github.com/cristianEncarnacion/ferroreport      # or: git submodule add

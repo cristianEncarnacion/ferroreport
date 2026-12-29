@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <!-- The version of the library, and of the engine it downloads when none is installed. Only here. -->
-    <Version>1.12.0</Version>
+    <Version>1.12.1</Version>
     <!-- Not `Ferroreport`: a namespace with the name of the class in it would hide the class. -->
     <RootNamespace>CristianEncarnacion.Ferroreport</RootNamespace>
     <AssemblyName>Ferroreport</AssemblyName>

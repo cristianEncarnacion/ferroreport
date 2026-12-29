@@ -31,7 +31,7 @@ import java.util.Objects;
  */
 public final class Ferroreport {
     /** The version of this library, and of the engine it downloads when none is installed. */
-    public static final String VERSION = "1.12.0";
+    public static final String VERSION = "1.12.1";
 
     final Path binary;
     final URI server;

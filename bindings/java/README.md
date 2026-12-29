@@ -44,11 +44,11 @@ From Maven Central:
 dependencies { implementation("io.github.cristianencarnacion:ferroreport:1.11.0") }
 ```
 
-The Java library of 1.12.0 reaches Maven Central in the first days of January 2027; until then the
+The Java library of 1.12.1 reaches Maven Central in the first days of January 2027; until then the
 latest one there is 1.11.0.
 
 Java 11 or newer. The library has no dependencies; JasperReports is not needed. (JitPack builds
-it from this repository's releases too, as `com.github.cristianEncarnacion:ferroreport:v1.12.0`.)
+it from this repository's releases too, as `com.github.cristianEncarnacion:ferroreport:v1.12.1`.)
 Coming from `JasperFillManager`? The
 [migration guide](https://cristianencarnacion.github.io/ferroreport/migrate.html) shows the same
 call with this library, step by step.
