@@ -4,7 +4,11 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
 [semantic versioning](https://semver.org); what that covers is in the README under
 [Stability](README.md#stability).
 
-## Unreleased
+## 1.12.1
+
+A security fix for `ferroreport serve`: update if it runs behind a proxy. Also a library for .NET,
+and Thai, Lao, Khmer and Myanmar text that breaks between words everywhere and copies out of a PDF
+as written, by p-jirayusakul.
 
 - **Security, `ferroreport serve`**: a request with a `Transfer-Encoding` other than `chunked` could
   pass for two behind a proxy that goes by its `Content-Length` (request smuggling,

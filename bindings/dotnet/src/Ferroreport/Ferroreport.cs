@@ -124,7 +124,7 @@ public sealed class Ferroreport
 
     private static string ReadVersion()
     {
-        // "1.12.0+<commit>": the project file is the only place the version is written in.
+        // "1.12.1+<commit>": the project file is the only place the version is written in.
         string version = typeof(Ferroreport).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
         int plus = version.IndexOf('+', StringComparison.Ordinal);
         return plus < 0 ? version : version[..plus];
