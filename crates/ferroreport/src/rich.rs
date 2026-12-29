@@ -991,8 +991,14 @@ pub struct RLine {
 /// The ends of the units of the paragraph `from..to`, where a line may break: where it may in
 /// any script, and between the words of the scripts written without spaces ([`crate::words`]),
 /// whatever styles they are in, but not inside a cluster of `g`.
-fn break_units(text: &str, from: usize, to: usize, mode: Measure, g: &Glyphs) -> Vec<usize> {
-    if !text[from..to].contains(crate::words::needs_words) {
+///
+/// `text` is `full` or, once cut to its box, the start of it. The words are the ones of `full`:
+/// a dictionary may split the last word of a cut text otherwise, and the text could then take a
+/// line more than it was measured with, which nobody would print.
+fn break_units(text: &str, full: &str, from: usize, to: usize, mode: Measure, g: &Glyphs) -> Vec<usize> {
+    let para = &text[from..to];
+    // All these scripts are in characters of three bytes: most texts are told by their bytes.
+    if !para.bytes().any(|b| b >= 0xE0) || !para.contains(crate::words::needs_words) {
         return units_without_words(text, from, to, mode);
     }
     // Lines with words are drawn where they were measured, as JasperReports draws them with
@@ -1000,11 +1006,24 @@ fn break_units(text: &str, from: usize, to: usize, mode: Measure, g: &Glyphs) ->
     // text could take more lines than there is room for.
     let mut ends = units_without_words(text, from, to, Measure::Fill);
     let mut words = Vec::new();
-    crate::words::breaks(&text[from..to], &mut words);
-    ends.extend(words.into_iter().map(|i| from + i).filter(|i| g.joined.binary_search(i).is_err()));
+    let full_end = full[from..].find('\n').map_or(full.len(), |i| from + i);
+    crate::words::breaks(&full[from..full_end], &mut words);
+    ends.extend(
+        words
+            .into_iter()
+            .map(|i| from + i)
+            .filter(|&i| i < to && !text[i..].starts_with(is_mark) && g.joined.binary_search(&i).is_err()),
+    );
     ends.sort_unstable();
     ends.dedup();
     ends
+}
+
+/// Whether `c` is a mark of these scripts that goes over or under its letter. One that starts a
+/// run of another style is shaped apart from the letter, so it is not in [`Glyphs::joined`], but a
+/// line does not start with it either.
+fn is_mark(c: char) -> bool {
+    crate::words::needs_words(c) && unicode_bidi::bidi_class(c) == unicode_bidi::BidiClass::NSM
 }
 
 /// [`break_units`] by spaces and punctuation alone, as in plain text of simple scripts.
@@ -1051,6 +1070,11 @@ fn trim_end(text: &str, from: usize, to: usize) -> usize {
 }
 
 pub fn break_rich(st: &StyledText, fonts: &mut FontSet, max_width: f32, mode: Measure) -> Vec<RLine> {
+    break_rich_of(st, &st.text, fonts, max_width, mode)
+}
+
+/// [`break_rich`] for a text that is the start of `full` (see [`break_units`]).
+fn break_rich_of(st: &StyledText, full: &str, fonts: &mut FontSet, max_width: f32, mode: Measure) -> Vec<RLine> {
     let g = glyphs(st, fonts, mode);
     let render = if mode == Measure::Render { None } else { Some(glyphs(st, fonts, Measure::Render)) };
     let render_w = |a: usize, b: usize| render.as_ref().unwrap_or(&g).width(a, b);
@@ -1068,7 +1092,7 @@ pub fn break_rich(st: &StyledText, fonts: &mut FontSet, max_width: f32, mode: Me
             let e = trim_end(text, a, b);
             lines.push(RLine { start: a, end: e, next: b, width: render_w(a, e), indent });
         };
-        for unit_end in break_units(text, para_start, para_end, mode, &g) {
+        for unit_end in break_units(text, full, para_start, para_end, mode, &g) {
             if fits(line_start, unit_end) {
                 pos = unit_end;
                 continue;
@@ -1081,7 +1105,7 @@ pub fn break_rich(st: &StyledText, fonts: &mut FontSet, max_width: f32, mode: Me
                 let mut cut = line_start;
                 for (i, c) in text[line_start..unit_end].char_indices() {
                     let end = line_start + i + c.len_utf8();
-                    if i > 0 && g.width(line_start, end) > max_width + 1e-3 {
+                    if i > 0 && g.width(line_start, end) > max_width + 1e-3 && !is_mark(c) {
                         break;
                     }
                     cut = end;
@@ -1258,7 +1282,14 @@ fn geometry(te: &TextElement, w: f32) -> Geometry {
 /// Breaks a text with paragraph settings into lines of tab segments, paragraph by paragraph,
 /// as JasperReports does (see [`crate::paragraph`]). Also returns the lines as [`RLine`]s,
 /// for what only needs where they start and end.
-fn break_tabbed(st: &StyledText, fonts: &mut FontSet, p: &Paragraph, geo: Geometry, mode: Measure) -> (Vec<RLine>, Vec<TabLine>) {
+fn break_tabbed(
+    st: &StyledText,
+    full: &str,
+    fonts: &mut FontSet,
+    p: &Paragraph,
+    geo: Geometry,
+    mode: Measure,
+) -> (Vec<RLine>, Vec<TabLine>) {
     let g = glyphs(st, fonts, mode);
     let render = if mode == Measure::Render { None } else { Some(glyphs(st, fonts, Measure::Render)) };
     let text = &st.text;
@@ -1276,7 +1307,7 @@ fn break_tabbed(st: &StyledText, fonts: &mut FontSet, p: &Paragraph, geo: Geomet
     loop {
         let para_end = text[para_start..].find('\n').map(|i| para_start + i).unwrap_or(text.len());
         let indent = st.para_at(para_start).map(|p| p.indent).unwrap_or(0.0);
-        let units = break_units(text, para_start, para_end, mode, &g);
+        let units = break_units(text, full, para_start, para_end, mode, &g);
         let lines = crate::paragraph::break_paragraph(text, para_start..para_end, p, geo, indent, &advance, &units);
         let count = lines.len();
         for (i, l) in lines.into_iter().enumerate() {
@@ -1308,7 +1339,7 @@ pub(crate) fn lines_that_fit_in(
     let Some(p) = tab_settings(fonts, te, st) else {
         return lines_that_fit_after(st, fonts, cw, te.style.line_spacing, available, before);
     };
-    let (lines, _) = break_tabbed(st, fonts, &p, geometry(te, w), Measure::Fill);
+    let (lines, _) = break_tabbed(st, &st.text, fonts, &p, geometry(te, w), Measure::Fill);
     let hs = fill_heights(st, fonts, &lines, te.style.line_spacing, before);
     let mut total = 0.0;
     let mut k = 0;
@@ -1331,7 +1362,7 @@ pub(crate) fn height_that_fits_in(st: &StyledText, fonts: &mut FontSet, te: &Tex
             let pad = te.boxed.padding;
             break_rich(st, fonts, (w - pad.left - pad.right).max(0.0), Measure::Fill)
         }
-        Some(p) => break_tabbed(st, fonts, &p, geometry(te, w), Measure::Fill).0,
+        Some(p) => break_tabbed(st, &st.text, fonts, &p, geometry(te, w), Measure::Fill).0,
     };
     let mut total = 0.0;
     let before = spacing_before(fonts, te, st);
@@ -1407,7 +1438,7 @@ pub fn layout(
     let first_leading = fill.first().map(|l| before + l.m.leading + l.m.ascent).unwrap_or(0.0);
 
     // Exporting: line breaks with iText widths, baselines spaced by factor × largest size.
-    let mut lines = break_rich(&shown, fonts, cw, Measure::Render);
+    let mut lines = break_rich_of(&shown, &st.text, fonts, cw, Measure::Render);
     if clip {
         lines.truncate(fit.max(if fit == 0 { 0 } else { 1 }));
     }
@@ -1586,7 +1617,7 @@ fn layout_tabbed(
     let before = spacing_before(fonts, te, st);
 
     // Filling: heights, how much fits.
-    let (fill_lines, _) = break_tabbed(st, fonts, para, geo, Measure::Fill);
+    let (fill_lines, _) = break_tabbed(st, &st.text, fonts, para, geo, Measure::Fill);
     let fill = fill_heights(st, fonts, &fill_lines, spacing, before);
     let needed = p.top + p.bottom + fill.iter().map(|l| l.height).sum::<f32>();
     let mut fit = fill.len();
@@ -1625,7 +1656,7 @@ fn layout_tabbed(
     // block spaced evenly).
     // JasperReports breaks these lines with the widths of filling (AWT) again, then draws each
     // segment with the PDF's widths where the filling widths put it.
-    let (mut lines, mut tab_lines) = break_tabbed(&shown, fonts, para, geo, Measure::Fill);
+    let (mut lines, mut tab_lines) = break_tabbed(&shown, &st.text, fonts, para, geo, Measure::Fill);
     if clip {
         let keep = fit.max(if fit == 0 { 0 } else { 1 });
         lines.truncate(keep);

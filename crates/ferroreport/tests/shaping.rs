@@ -200,9 +200,19 @@ fn no_line_starts_with_a_mark() {
     let mut r = Renderer::new();
     // Words with letters missing, such as "customer" (ລູກຄ້າ) in the middle.
     let words = "ສນ້ຳລຄ້ານ້ຫຼາຍ";
-    for settings in ["", r#"<textElement markup="styled"/>"#, r#"<textElement><paragraph leftIndent="1"/></textElement>"#] {
+    let styled = r#"<textElement markup="styled"/>"#;
+    // A style that starts inside a cluster, before its mark.
+    let inside = |at: usize| format!("{}<style isUnderline=\"true\">{}</style>", &words[..at], &words[at..]);
+    for (settings, text) in [
+        ("", words.to_string()),
+        (styled, words.to_string()),
+        (r#"<textElement><paragraph leftIndent="1"/></textElement>"#, words.to_string()),
+        (styled, inside(6)),
+        (styled, inside(18)),
+        (styled, inside(33)),
+    ] {
         for w in 20..80 {
-            let lines = printed(&mut r, &element(w, settings, words), "DejaVu Sans");
+            let lines = printed(&mut r, &element(w, settings, &text), "DejaVu Sans");
             assert_eq!(lines.concat(), words);
             for l in &lines {
                 let c = l.chars().next().unwrap();
@@ -214,6 +224,25 @@ fn no_line_starts_with_a_mark() {
 
 /// The PDF breaks where the text was measured: a line more would not fit in the room it was
 /// given, and the end of the text would be missing.
+/// A text that goes on over the next page is broken again up to where the page cut it: with the
+/// words of the whole text, or its last line could be one more than there is room for.
+#[test]
+fn text_that_goes_on_over_pages_is_all_printed() {
+    let mut r = Renderer::new();
+    let written = "ພາສາລາວບໍ່ມີຍະຫວ່າງລະຫວ່າງຄຳສັບບໍລິສັດມະຫາຊົນຈຳກັດສິນຄ້າລາຄາໃຫ້ລູກຄ້າ";
+    for paragraph in [r#"<paragraph leftIndent="5"/>"#, r#"<paragraph tabStopWidth="20"/>"#, ""] {
+        for markup in ["none", "styled"] {
+            for width in 30..46 {
+                let template = format!(
+                    r#"<jasperReport name="t" whenNoDataType="AllSectionsNoDetail" pageWidth="300" pageHeight="122" columnWidth="280" leftMargin="10" rightMargin="10" topMargin="10" bottomMargin="10"><title><band height="20" splitType="Stretch"><textField textAdjust="StretchHeight"><reportElement x="0" y="0" width="{width}" height="20"/><textElement markup="{markup}"><font fontName="DejaVu Sans" size="11"/>{paragraph}</textElement><textFieldExpression><![CDATA["{written}"]]></textFieldExpression></textField></band></title></jasperReport>"#
+                );
+                let printed: String = lines(&mut r, &template).into_iter().flatten().map(|l| l.text).collect();
+                assert_eq!(printed, written, "{paragraph} {markup} {width}");
+            }
+        }
+    }
+}
+
 #[test]
 fn words_next_to_punctuation_are_all_printed() {
     let mut r = Renderer::new();

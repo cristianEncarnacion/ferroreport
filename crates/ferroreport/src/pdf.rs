@@ -700,9 +700,10 @@ fn span_end(used: &FaceUse, run: &[(&str, &[crate::shape::Glyph])], from: usize)
 ///
 /// Copying gives the characters as written: a glyph maps to what it stands for
 /// ([`glyph_texts`]), the same in the whole document. Left-to-right runs with clusters of
-/// several glyphs (Devanagari vowel signs drawn before their consonant, Thai marks), or with a
-/// glyph that stands for something else since an earlier use, are also wrapped in spans whose
-/// actual text is the run as written ([`span_end`]). Right-to-left runs are left to the reader's
+/// several glyphs (Devanagari vowel signs drawn before their consonant, Thai marks) are also
+/// wrapped in spans whose actual text is the run as written ([`span_end`]); in the others, only
+/// what is drawn with a glyph that stands for something else since an earlier use (a bracket that
+/// Arabic text mirrored). Right-to-left runs are left to the reader's
 /// own reordering, as for any PDF of right-to-left text, so a ligature there maps to its
 /// characters from left to right as drawn (lam-alef: alef, lam), which readers reverse.
 fn show_shaped(
@@ -752,11 +753,20 @@ fn show_shaped(
                 }
             }
         }
-        let actual =
-            !run[0].1[0].rtl && run.iter().any(|(text, glyphs)| glyphs.len() > 1 || used.text(glyphs[0].id) != Some(*text));
+        let ltr = !run[0].1[0].rtl;
+        let composed = ltr && run.iter().any(|(_, glyphs)| glyphs.len() > 1);
+        // Without clusters of several glyphs only the ones that read otherwise need a span: the
+        // whole run in one would read as a single word, or lose what is not in the map (emoji).
+        let differs =
+            |used: &FaceUse, (text, glyphs): &(&str, &[crate::shape::Glyph])| ltr && used.text(glyphs[0].id) != Some(*text);
         let mut from = 0;
         while from < run.len() {
-            let to = if actual { span_end(used, run, from) } else { run.len() };
+            let actual = composed || differs(used, &run[from]);
+            let to = if composed {
+                span_end(used, run, from)
+            } else {
+                from + run[from..].iter().take_while(|c| differs(used, c) == actual).count()
+            };
             if actual {
                 flush(c, &mut ops);
                 let written: String = run[from..to].iter().map(|(text, _)| *text).collect();
@@ -2820,6 +2830,13 @@ mod tests {
         let s = render("हिन्दी", "FreeSerif", &[("FreeSerif", font)]);
         // The vowel sign is drawn before its consonant: the span says what is written.
         assert!(s.contains("/ActualText"), "{s}");
+    }
+
+    /// In English after Arabic only the brackets, mirrored before, need actual text.
+    #[test]
+    fn only_the_brackets_get_actual_text_in_english_after_arabic() {
+        let s = render("محمد (نسخة) محمد\nStatus (ok) fine محمد", "DejaVu Sans", &[]);
+        assert_eq!(s.matches("/ActualText").count(), 2, "{s}");
     }
 
     /// The Lao vowel sign am is drawn as two glyphs, the second the one of the letter aa.

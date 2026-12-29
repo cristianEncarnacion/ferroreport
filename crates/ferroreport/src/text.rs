@@ -230,7 +230,7 @@ pub(crate) fn java_units(paragraph: &str) -> Vec<&str> {
     }
     // The digits of Thai, Lao, Khmer and Myanmar too.
     fn digit(c: char) -> bool {
-        c.is_ascii_digit() || matches!(c, '๐'..='๙' | '໐'..='໙' | '០'..='៩' | '၀'..='၉')
+        c.is_ascii_digit() || matches!(c, '๐'..='๙' | '໐'..='໙' | '០'..='៩' | '၀'..='၉' | '႐'..='႙')
     }
     let chars: Vec<(usize, char)> = paragraph.char_indices().collect();
     let mut out = Vec::new();
@@ -472,7 +472,7 @@ mod tests {
             // Digits of Thai, Lao, Khmer and Myanmar are digits.
             ("ราคา ๑,๒๕๐.๕๐ บาท", vec!["ราคา ", "๑,๒๕๐.๕๐ ", "บาท"]),
             ("ລາຄາ ໑,໒໕໐ ກີບ", vec!["ລາຄາ ", "໑,໒໕໐ ", "ກີບ"]),
-            ("x ១,២៥ y ၁,၂၅ z", vec!["x ", "១,២៥ ", "y ", "၁,၂၅ ", "z"]),
+            ("x ១,២៥ y ၁,၂၅ z ႑,႒႓", vec!["x ", "១,២៥ ", "y ", "၁,၂၅ ", "z ", "႑,႒႓"]),
         ];
         for (text, want) in cases {
             assert_eq!(java_units(text), want, "{text}");

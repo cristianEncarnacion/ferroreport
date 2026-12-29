@@ -25,7 +25,7 @@ JRXML and accessible by default. Against JasperReports itself it is about **200Ã
 > All 109 comparable test templates render pixel for pixel like JasperReports 6.20, including band splitting, images (SVG too), subreports, tables, lists,
 > crosstabs, QR, PDF417, Barbecue and other barcodes, links, styled text and multi-column
 > layouts; charts are drawn as JasperReports 7 draws them (21 of its 24 chart samples come out
-> the same). Of the 117 both engines can export, 116 give the same Excel and CSV files (the other one
+> the same). Of the 118 both engines can export, 117 give the same Excel and CSV files (the other one
 > [hyphenates](#how-output-is-verified)), they pass veraPDF's PDF/UA-1, PDF/A-2a, PDF/A-3b and
 > (signed) PDF/A-2b checks, and JasperReports' own samples are checked against 6.20.6 and
 > 7.1.1. `ferroreport doctor` tells you whether everything in your template is supported; what
@@ -684,7 +684,7 @@ barcodes of every type as Barbecue draws them for JasperReports).
 XLSX and CSV, and the worksheet XML, the styles XML and the CSV text must be byte for byte the
 same (once the alpha of colors and the order of font properties, which do not show, are put in one
 form), and every picture anchored to the same cells. The workflow runs it on every pull request
-too. Of the 117 fixtures it can compare (48-sql needs a JDBC driver for the reference), 116 are the
+too. Of the 118 fixtures it can compare (48-sql needs a JDBC driver for the reference), 117 are the
 same. The other one, 57-hyphenation, is compared with hyphenation off, because JasperReports does
 not hyphenate.
 
