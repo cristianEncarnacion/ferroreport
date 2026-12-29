@@ -18,19 +18,27 @@ use unicode_linebreak::{break_property, BreakClass};
 
 /// Whether `c` is a letter or sign of a script whose words need a dictionary (its digits and
 /// punctuation do not: they have line-break rules of their own).
-fn needs_words(c: char) -> bool {
+pub(crate) fn needs_words(c: char) -> bool {
     // Thai and Lao; Myanmar; Khmer and Tai Le to Tai Tham; Myanmar Extended-B, -A and Tai Viet.
     matches!(c as u32, 0x0E00..=0x0EFF | 0x1000..=0x109F | 0x1780..=0x17FF | 0x1950..=0x1AAF | 0xA9E0..=0xA9FF | 0xAA60..=0xAADF)
         && break_property(c as u32) == BreakClass::ComplexContext
 }
 
+const ZERO_WIDTH_SPACE: char = '\u{200B}';
+
 /// Adds to `out` the byte offsets where a line may break around and inside the words of
-/// `paragraph` in these scripts, in order.
+/// `paragraph` in these scripts, in order: between words, and after a zero-width space next to
+/// them, the break a text asks for itself.
 pub(crate) fn breaks(paragraph: &str, out: &mut Vec<usize>) {
     let mut chars = paragraph.char_indices().peekable();
     let mut before: Option<char> = None;
     while let Some((start, c)) = chars.next() {
         if !needs_words(c) {
+            if let (ZERO_WIDTH_SPACE, Some(&(i, next))) = (c, chars.peek()) {
+                if (needs_words(next) || before.is_some_and(needs_words)) && !matches!(next, ' ' | ZERO_WIDTH_SPACE) {
+                    out.push(i);
+                }
+            }
             before = Some(c);
             continue;
         }
@@ -122,6 +130,18 @@ mod tests {
         {
             assert_eq!(cut(text), text);
         }
+    }
+
+    #[test]
+    fn zero_width_spaces_are_breaks_next_to_these_scripts() {
+        assert_eq!(cut("ก\u{200B}ข"), "ก\u{200B}|ข");
+        assert_eq!(cut("ก\u{200B}100"), "ก\u{200B}|100");
+        assert_eq!(cut("100\u{200B}ก"), "100\u{200B}|ก");
+        assert_eq!(cut("ก\u{200B}฿100"), "ก\u{200B}|฿100");
+        // Not at the end of the text, before a space, nor in the text of other scripts.
+        assert_eq!(cut("ก\u{200B}"), "ก\u{200B}");
+        assert_eq!(cut("ก\u{200B}\u{200B} ข"), "ก\u{200B}\u{200B} ข");
+        assert_eq!(cut("100\u{200B}kg"), "100\u{200B}kg");
     }
 
     #[test]

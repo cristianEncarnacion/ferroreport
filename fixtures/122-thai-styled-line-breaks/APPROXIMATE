@@ -1,0 +1,1 @@
+JasperReports prints the same lines (compared with the word positions of tools/compare.py --explain), but its PDF does not place the marks of FreeSerif as the font asks: only the page count is compared.

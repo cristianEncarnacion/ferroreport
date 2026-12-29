@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The system's own file (package fonts-freefont-ttf), as in fonts.txt: it is not part of the repository. -->
+<fontFamilies>
+	<fontFamily name="FreeSerif">
+		<normal>/usr/share/fonts/truetype/freefont/FreeSerif.ttf</normal>
+		<bold>/usr/share/fonts/truetype/freefont/FreeSerifBold.ttf</bold>
+		<pdfEncoding>Identity-H</pdfEncoding>
+		<pdfEmbedded>true</pdfEmbedded>
+	</fontFamily>
+</fontFamilies>

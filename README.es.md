@@ -25,8 +25,8 @@ mitad del tamaño de un JRXML y accesible por defecto. Frente al propio JasperRe
 > Las 109 plantillas comparables de la batería de pruebas salen píxel por píxel igual que en JasperReports 6.20, incluyendo bandas divididas entre páginas,
 > imágenes (también SVG), subreportes, tablas, listas, crosstabs, códigos QR, PDF417, Barbecue
 > y de barras, enlaces, texto con formato y varias columnas; los gráficos se dibujan como los
-> dibuja JasperReports 7 (21 de sus 24 muestras de gráficos salen iguales). De las 117 que ambos
-> motores pueden exportar, 116 dan el mismo Excel y CSV (la otra usa
+> dibuja JasperReports 7 (21 de sus 24 muestras de gráficos salen iguales). De las 118 que ambos
+> motores pueden exportar, 117 dan el mismo Excel y CSV (la otra usa
 > [separación silábica](README.md#how-output-is-verified), que JasperReports no hace), todas
 > pasan las pruebas PDF/UA-1, PDF/A-2a, PDF/A-3b y PDF/A-2b (firmado) de veraPDF, y las
 > muestras del propio JasperReports se comparan contra 6.20.6 y 7.1.1. `ferroreport doctor` te
@@ -42,7 +42,7 @@ mitad del tamaño de un JRXML y accesible por defecto. Frente al propio JasperRe
   diez.
 - **Salida idéntica.** Cada fixture se renderiza con los dos motores y se compara píxel por
   píxel: hoy los 109 comparables salen idénticos. Sus exportaciones a Excel y CSV se comparan
-  celda por celda: 116 de 117 coinciden; la otra usa separación silábica, que JasperReports no
+  celda por celda: 117 de 118 coinciden; la otra usa separación silábica, que JasperReports no
   hace.
 - **PDF, Excel, Word, PowerPoint, OpenDocument, CSV y HTML.** La misma plantilla da un PDF
   (etiquetado para lectores de pantalla si quieres, PDF/UA-1), un `.xlsx` armado como el de
