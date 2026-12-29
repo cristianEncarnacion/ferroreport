@@ -148,6 +148,157 @@ fn devanagari_and_thai_are_shaped_and_broken() {
     assert_eq!(thai.iter().map(|l| l.text.as_str()).collect::<String>(), "สวัสดีครับเราไปโรงเรียนด้วยกันในวันจันทร์");
 }
 
+/// The lines `body` prints as, the pieces of a line (one per style and tab segment) joined.
+fn printed(renderer: &mut Renderer, body: &str, font: &str) -> Vec<String> {
+    let mut out: Vec<(f32, String)> = Vec::new();
+    for l in lines(renderer, &report(body, font)).into_iter().flatten() {
+        match out.last_mut() {
+            Some((baseline, line)) if (*baseline - l.baseline).abs() < 1e-3 => line.push_str(&l.text),
+            _ => out.push((l.baseline, l.text)),
+        }
+    }
+    out.into_iter().map(|(_, line)| line).collect()
+}
+
+/// A text `w` wide with `settings`, its `<textElement>`.
+fn element(w: u32, settings: &str, s: &str) -> String {
+    format!(
+        r#"<staticText><reportElement x="0" y="0" width="{w}" height="190"/>{settings}<text><![CDATA[{s}]]></text></staticText>"#
+    )
+}
+
+/// Text with markup, paragraph settings or tabs is laid out on its own path, and breaks
+/// between the same words as plain text.
+#[test]
+#[cfg(feature = "dictionary-breaks")]
+fn styled_indented_and_tabbed_text_breaks_between_words() {
+    let mut r = Renderer::new();
+    // "The Lao language has no spaces between words", in the Lao of DejaVu Sans.
+    let words = "ພາສາລາວບໍ່ມີຍະຫວ່າງລະຫວ່າງຄຳສັບ";
+    let want = ["ພາສາລາວບໍ່ມີ", "ຍະຫວ່າງ", "ລະຫວ່າງຄຳສັບ"];
+    let underlined = |open: &str, close: &str| words.replace("ວ່າງລະ", &format!("ວ່າ{open}ງລະ{close}"));
+    for (w, settings, s) in [
+        (80, "", words.to_string()),
+        (80, r#"<textElement markup="styled"/>"#, words.to_string()),
+        // A style that starts and ends inside words does not break them.
+        (80, r#"<textElement markup="styled"/>"#, underlined(r#"<style isUnderline="true">"#, "</style>")),
+        (80, r#"<textElement markup="html"/>"#, words.to_string()),
+        (80, r#"<textElement markup="html"/>"#, underlined("<u>", "</u>")),
+        (90, r#"<textElement><paragraph leftIndent="10"/></textElement>"#, words.to_string()),
+    ] {
+        assert_eq!(printed(&mut r, &element(w, settings, &s), "DejaVu Sans"), want, "{settings} {s}");
+    }
+    // "Note", then the text from the second tab stop on.
+    let tabbed = printed(&mut r, &element(130, "", &format!("ໝາຍເຫດ\t{words}")), "DejaVu Sans");
+    assert_eq!(tabbed, ["ໝາຍເຫດພາສາ", "ລາວບໍ່ມີຍະຫວ່າງລະຫວ່າງ", "ຄຳສັບ"]);
+}
+
+/// In a word it does not know the dictionary may break before a tone mark or a vowel sign: a
+/// line does not start there, with markup or without.
+#[test]
+fn no_line_starts_with_a_mark() {
+    let mut r = Renderer::new();
+    // Words with letters missing, such as "customer" (ລູກຄ້າ) in the middle.
+    let words = "ສນ້ຳລຄ້ານ້ຫຼາຍ";
+    for settings in ["", r#"<textElement markup="styled"/>"#, r#"<textElement><paragraph leftIndent="1"/></textElement>"#] {
+        for w in 20..80 {
+            let lines = printed(&mut r, &element(w, settings, words), "DejaVu Sans");
+            assert_eq!(lines.concat(), words);
+            for l in &lines {
+                let c = l.chars().next().unwrap();
+                assert!(!matches!(c as u32, 0x0EB1 | 0x0EB4..=0x0EBC | 0x0EC8..=0x0ECE), "{settings} {w}: {lines:?}");
+            }
+        }
+    }
+}
+
+/// The PDF breaks where the text was measured: a line more would not fit in the room it was
+/// given, and the end of the text would be missing.
+#[test]
+fn words_next_to_punctuation_are_all_printed() {
+    let mut r = Renderer::new();
+    // "Company (public) limited, goods (kip) price 1,250 for customers."
+    let words = "ບໍລິສັດ(ມະຫາຊົນ)ຈຳກັດ,ສິນຄ້າ(ກີບ)ລາຄາ1,250ໃຫ້ລູກຄ້າ";
+    for settings in [
+        "",
+        r#"<textElement markup="styled"/>"#,
+        r#"<textElement markup="html"/>"#,
+        r#"<textElement><paragraph leftIndent="1"/></textElement>"#,
+    ] {
+        for w in 40..200 {
+            assert_eq!(printed(&mut r, &element(w, settings, words), "DejaVu Sans").concat(), words, "{settings} {w}");
+        }
+    }
+}
+
+/// A number stays whole, though no space parts it from the words around it.
+#[test]
+#[cfg(feature = "dictionary-breaks")]
+fn numbers_next_to_words_are_not_broken() {
+    let mut r = Renderer::new();
+    // "Price 1,250.50 kip."
+    let words = "ລາຄາ1,250.50ກີບ";
+    for settings in ["", r#"<textElement markup="styled"/>"#, r#"<textElement><paragraph leftIndent="1"/></textElement>"#] {
+        let lines = printed(&mut r, &element(70, settings, words), "DejaVu Sans");
+        assert_eq!(lines, ["ລາຄາ", "1,250.50ກີບ"], "{settings}");
+    }
+}
+
+/// The lines JasperReports 6.20.6 prints in a Thai Java runtime (`-Duser.language=th`), with
+/// `net.sf.jasperreports.export.pdf.force.linebreak.policy`.
+#[test]
+#[cfg(feature = "dictionary-breaks")]
+fn thai_lines_end_at_the_same_words_as_in_jasperreports() {
+    let Some(font) = free_serif() else {
+        eprintln!("FreeSerif is not installed: skipped");
+        return;
+    };
+    let mut r = Renderer::new();
+    r.register_font("FreeSerif", false, false, font).unwrap();
+    // "The company informs you that sales in January rose from the month before, because
+    // customers ordered more goods."
+    let words = "บริษัทขอเรียนให้ท่านทราบว่ายอดขายในเดือนมกราคมเพิ่มขึ้นจากเดือนก่อนเนื่องจากลูกค้าสั่งซื้อสินค้ามากขึ้น";
+    let red = words.replace("ยอดขาย", r##"ยอ<style forecolor="#CC0000">ดขา</style>ย"##);
+    let plain = ["บริษัทขอเรียนให้ท่านทราบว่ายอดขาย", "ในเดือนมกราคมเพิ่มขึ้นจากเดือนก่อน", "เนื่องจากลูกค้าสั่งซื้อสินค้ามากขึ้น"];
+    for (w, settings, s, want) in [
+        (170, "", words.to_string(), &plain[..]),
+        (170, r#"<textElement markup="styled"/>"#, red, &plain),
+        (170, r#"<textElement markup="html"/>"#, words.replace("ยอดขาย", "ยอ<u>ดขา</u>ย"), &plain),
+        (
+            170,
+            r#"<textElement><paragraph firstLineIndent="20"/></textElement>"#,
+            words.to_string(),
+            &["บริษัทขอเรียนให้ท่านทราบว่ายอด", "ขายในเดือนมกราคมเพิ่มขึ้นจากเดือน", "ก่อนเนื่องจากลูกค้าสั่งซื้อสินค้ามากขึ้น"],
+        ),
+        (
+            170,
+            r#"<textElement><paragraph leftIndent="10" rightIndent="15"/></textElement>"#,
+            words.to_string(),
+            &["บริษัทขอเรียนให้ท่านทราบว่ายอด", "ขายในเดือนมกราคมเพิ่มขึ้นจาก", "เดือนก่อนเนื่องจากลูกค้าสั่งซื้อ", "สินค้ามากขึ้น"],
+        ),
+        (
+            200,
+            "",
+            format!("หมายเหตุ\t{words}"),
+            &["หมายเหตุบริษัทขอเรียนให้ท่านทราบ", "ว่ายอดขายในเดือนมกราคมเพิ่มขึ้นจากเดือน", "ก่อนเนื่องจากลูกค้าสั่งซื้อสินค้ามากขึ้น"],
+        ),
+    ] {
+        assert_eq!(printed(&mut r, &element(w, settings, &s), "FreeSerif"), want, "{settings} {s}");
+    }
+}
+
+/// A zero-width space is a break the text asks for in these scripts, whatever its settings.
+#[test]
+fn lines_break_at_zero_width_spaces() {
+    let mut r = Renderer::new();
+    // "Vocabulary", one word to the dictionary, and a price.
+    let words = "ຄຳ\u{200B}ສັບຄຳ\u{200B}ສັບລາຄາ\u{200B}100";
+    for settings in ["", r#"<textElement markup="styled"/>"#, r#"<textElement><paragraph leftIndent="1"/></textElement>"#] {
+        let lines = printed(&mut r, &element(54, settings, words), "DejaVu Sans");
+        assert_eq!(lines, ["ຄຳ\u{200B}ສັບຄຳ\u{200B}", "ສັບລາຄາ\u{200B}", "100"], "{settings}");
+    }
+}
+
 /// Characters a font lacks are drawn in another font only when asked (`font_fallback`), as a
 /// JasperReports font set does: the longest run one font has, in the first font that has it.
 #[test]

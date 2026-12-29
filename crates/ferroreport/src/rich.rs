@@ -898,6 +898,9 @@ struct Glyphs {
     offsets: Vec<usize>,
     /// Prefix sums of advances, `prefix[i]` = width of the first `i` characters.
     prefix: Vec<f32>,
+    /// Byte offsets of the characters of shaped text that do not start a cluster, in order: a
+    /// line does not break before them.
+    joined: Vec<usize>,
 }
 
 fn resolve(fonts: &mut FontSet, style: &RunStyle) -> FaceId {
@@ -908,6 +911,7 @@ fn glyphs(st: &StyledText, fonts: &mut FontSet, mode: Measure) -> Glyphs {
     let mut offsets = Vec::with_capacity(st.text.len() + 1);
     let mut prefix = Vec::with_capacity(st.text.len() + 1);
     prefix.push(0.0f32);
+    let mut joined = Vec::new();
     let mut acc = 0.0f32;
     let shaped = crate::shape::needs_shaping(&st.text);
     let rtl = shaped && crate::shape::is_rtl(&st.text);
@@ -918,17 +922,23 @@ fn glyphs(st: &StyledText, fonts: &mut FontSet, mode: Measure) -> Glyphs {
             let face = fonts.face(id);
             let k = run.style.draw_size() / 1000.0;
             let mut at = vec![0f32; run.end - run.start + 1];
+            let mut starts = vec![false; run.end - run.start + 1];
             if let Some(shaper) = crate::shape::Shaper::new(face) {
                 let mut from = run.start;
                 for part in st.text[run.start..run.end].split('\n') {
                     for g in shaper.shape_line(part, rtl).glyphs {
-                        at[from - run.start + g.cluster as usize] += if mode == Measure::Fill { g.exact } else { g.advance };
+                        let i = from - run.start + g.cluster as usize;
+                        at[i] += if mode == Measure::Fill { g.exact } else { g.advance };
+                        starts[i] = true;
                     }
                     from += part.len() + 1;
                 }
             }
             for (i, _) in st.text[run.start..run.end].char_indices() {
                 offsets.push(run.start + i);
+                if !starts[i] {
+                    joined.push(run.start + i);
+                }
                 acc += at[i] * k;
                 prefix.push(acc);
             }
@@ -954,7 +964,7 @@ fn glyphs(st: &StyledText, fonts: &mut FontSet, mode: Measure) -> Glyphs {
         }
     }
     offsets.push(st.text.len());
-    Glyphs { offsets, prefix }
+    Glyphs { offsets, prefix, joined }
 }
 
 impl Glyphs {
@@ -978,8 +988,27 @@ pub struct RLine {
     pub indent: f32,
 }
 
-fn break_units(text: &str, from: usize, to: usize, mode: Measure) -> Vec<usize> {
-    // Ends of break units (same rules as plain text).
+/// The ends of the units of the paragraph `from..to`, where a line may break: where it may in
+/// any script, and between the words of the scripts written without spaces ([`crate::words`]),
+/// whatever styles they are in, but not inside a cluster of `g`.
+fn break_units(text: &str, from: usize, to: usize, mode: Measure, g: &Glyphs) -> Vec<usize> {
+    if !text[from..to].contains(crate::words::needs_words) {
+        return units_without_words(text, from, to, mode);
+    }
+    // Lines with words are drawn where they were measured, as JasperReports draws them with
+    // `net.sf.jasperreports.export.pdf.force.linebreak.policy`: with fewer places to break the
+    // text could take more lines than there is room for.
+    let mut ends = units_without_words(text, from, to, Measure::Fill);
+    let mut words = Vec::new();
+    crate::words::breaks(&text[from..to], &mut words);
+    ends.extend(words.into_iter().map(|i| from + i).filter(|i| g.joined.binary_search(i).is_err()));
+    ends.sort_unstable();
+    ends.dedup();
+    ends
+}
+
+/// [`break_units`] by spaces and punctuation alone, as in plain text of simple scripts.
+fn units_without_words(text: &str, from: usize, to: usize, mode: Measure) -> Vec<usize> {
     let para = &text[from..to];
     if mode == Measure::Fill {
         let mut end = from;
@@ -1039,7 +1068,7 @@ pub fn break_rich(st: &StyledText, fonts: &mut FontSet, max_width: f32, mode: Me
             let e = trim_end(text, a, b);
             lines.push(RLine { start: a, end: e, next: b, width: render_w(a, e), indent });
         };
-        for unit_end in break_units(text, para_start, para_end, mode) {
+        for unit_end in break_units(text, para_start, para_end, mode, &g) {
             if fits(line_start, unit_end) {
                 pos = unit_end;
                 continue;
@@ -1247,7 +1276,7 @@ fn break_tabbed(st: &StyledText, fonts: &mut FontSet, p: &Paragraph, geo: Geomet
     loop {
         let para_end = text[para_start..].find('\n').map(|i| para_start + i).unwrap_or(text.len());
         let indent = st.para_at(para_start).map(|p| p.indent).unwrap_or(0.0);
-        let units = break_units(text, para_start, para_end, mode);
+        let units = break_units(text, para_start, para_end, mode, &g);
         let lines = crate::paragraph::break_paragraph(text, para_start..para_end, p, geo, indent, &advance, &units);
         let count = lines.len();
         for (i, l) in lines.into_iter().enumerate() {

@@ -228,13 +228,17 @@ pub(crate) fn java_units(paragraph: &str) -> Vec<&str> {
             _ => Class::Other,
         }
     }
+    // The digits of Thai, Lao, Khmer and Myanmar too.
+    fn digit(c: char) -> bool {
+        c.is_ascii_digit() || matches!(c, '๐'..='๙' | '໐'..='໙' | '០'..='៩' | '၀'..='၉')
+    }
     let chars: Vec<(usize, char)> = paragraph.char_indices().collect();
     let mut out = Vec::new();
     let mut start = 0;
     // Whether the current word has had a letter or digit (or other) character yet, and
     // whether it is a number (begins with a digit).
     let mut seen_other = chars.first().is_some_and(|&(_, c)| class(c) == Class::Other);
-    let mut number = chars.first().is_some_and(|&(_, c)| c.is_ascii_digit());
+    let mut number = chars.first().is_some_and(|&(_, c)| digit(c));
     for k in 1..chars.len() {
         let (i, c) = chars[k];
         let prev = chars[k - 1].1;
@@ -244,8 +248,7 @@ pub(crate) fn java_units(paragraph: &str) -> Vec<&str> {
             (Class::Space, _) => true,
             (_, Class::Space) => false,
             (Class::Post, Class::Other | Class::Pre) => {
-                let numeric =
-                    number && matches!(prev, '.' | ',') && c.is_ascii_digit() && k >= 2 && chars[k - 2].1.is_ascii_digit();
+                let numeric = number && matches!(prev, '.' | ',') && digit(c) && k >= 2 && digit(chars[k - 2].1);
                 // A quote that opens a word does not end it.
                 let opening_quote = prev == '"' && !seen_other;
                 seen_other && !numeric && !opening_quote || (prev != '"' && !seen_other && cc == Class::Other)
@@ -260,9 +263,10 @@ pub(crate) fn java_units(paragraph: &str) -> Vec<&str> {
             number = false;
         }
         if class(c) == Class::Other {
-            if !seen_other {
-                number = c.is_ascii_digit();
-            } else if !c.is_ascii_digit() {
+            // After a word of a script without spaces a number starts a word of its own.
+            if !seen_other || crate::words::needs_words(prev) {
+                number = digit(c);
+            } else if !digit(c) {
                 number = false;
             }
             seen_other = true;
@@ -465,6 +469,10 @@ mod tests {
                 vec!["a.", "5 ", "5.", "a ", "5,", "a ", "x", "(5) ", "a--", "b ", "a ", "-", "b ", "100%", "x"],
             ),
             ("1,5 1.5 1:5 10,000.50 v1.2 \"q\"r", vec!["1,5 ", "1.5 ", "1:", "5 ", "10,000.50 ", "v1.", "2 ", "\"q\"", "r"]),
+            // Digits of Thai, Lao, Khmer and Myanmar are digits.
+            ("ราคา ๑,๒๕๐.๕๐ บาท", vec!["ราคา ", "๑,๒๕๐.๕๐ ", "บาท"]),
+            ("ລາຄາ ໑,໒໕໐ ກີບ", vec!["ລາຄາ ", "໑,໒໕໐ ", "ກີບ"]),
+            ("x ១,២៥ y ၁,၂၅ z", vec!["x ", "១,២៥ ", "y ", "၁,၂၅ ", "z"]),
         ];
         for (text, want) in cases {
             assert_eq!(java_units(text), want, "{text}");

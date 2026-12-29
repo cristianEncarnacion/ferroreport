@@ -23,6 +23,13 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
   vowels of Bengali and Tamil that are drawn in two parts had the same problem. Pages look the
   same. Readers that ignore the actual text of a PDF (Firefox) give `ำ` as the two signs it is
   drawn with, `ํ` and `า`.
+- **Thai, Lao, Khmer and Myanmar lines break between words in every text**: styled, HTML and RTF
+  markup, paragraph indents and tab stops cut words where the line ended (`เดื|อน`), while plain
+  text broke between them since 1.12.0. Now all of them do, and at a zero-width space (`U+200B`),
+  and a number written next to a word, or in the digits of these scripts, stays whole
+  (`ราคา1,250.50`). Such texts can take another number of lines than before. As in plain text,
+  JasperReports breaks Thai like this only in a Thai Java runtime and with
+  `net.sf.jasperreports.export.pdf.force.linebreak.policy`, and the other three at spaces alone.
 
 ## 1.12.0
 

@@ -828,6 +828,7 @@ not compared with Jasper's.
 | 119-group-footer-position | Group footers at the bottom of the page: `ForceAtBottom`, `StackAtBottom` and `CollateAtBottom` nested, footers of several bands, the summary and the last page footer after them | identical (6.20.6) |
 | 120-sort-fields | Rows sorted by text (in Spanish order, nulls first), number, date and boolean, then filtered, then cut at `REPORT_MAX_COUNT`; a table sorted by a variable, a list from its last row up, a crosstab over sorted and filtered rows | identical (6.20.6) |
 | 121-group-rules-in-parts | The same rules in subreports (one with columns) and tables: groups kept together, headers again on each page, a page of their own, footers at the bottom of the page | identical (6.20.6) |
+| 122-thai-styled-line-breaks | Thai lines as in 111, in styled and HTML text (a list, words with a style inside), with paragraph indents, with tab stops, next to punctuation and numbers, and in stretching fields (GNU FreeSerif, `java-locale`) | page count⁵ |
 
 ¹ The reference bundle's Groovy 4.0.8 cannot run on Java 21: set `ORACLE_JAVA_GROOVY` to a
 Java 17 runtime and `tools/compare.py` uses it for Groovy templates (the others stay on Java 21,
