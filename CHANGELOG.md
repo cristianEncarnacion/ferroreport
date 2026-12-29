@@ -17,6 +17,12 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
   or any `IEnumerable`, and a `CancellationToken` stops the render. It is not on NuGet yet: its
   README says how to reference the project or pack it, and `examples/integrations/aspnet-core` is
   a service that uses it (#92).
+- **Thai and Lao PDFs copy and search as written**: the vowel `ำ` (Lao `ຳ`) ends with the glyph of
+  the letter `า`, and that glyph took the text of the first syllable that used it for the whole
+  document, so after `น้ำ` the word `ราคา` was copied as `รน้ำคน้ำ`. The letter now reads as itself. The
+  vowels of Bengali and Tamil that are drawn in two parts had the same problem. Pages look the
+  same. Readers that ignore the actual text of a PDF (Firefox) give `ำ` as the two signs it is
+  drawn with, `ํ` and `า`.
 
 ## 1.12.0
 
