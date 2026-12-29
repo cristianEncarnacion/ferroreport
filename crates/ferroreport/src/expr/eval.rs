@@ -112,12 +112,13 @@ pub fn eval(expr: &Expr, scope: &dyn Scope, env: &EvalEnv) -> Result<Value> {
             })
         }
         Expr::Method { target, name, args, safe, property } => {
-            // `new SimpleDateFormat(p).format(x)` / `new DecimalFormat(p).format(x)`
+            // `new SimpleDateFormat(p, locale).format(x)` / `new DecimalFormat(p, symbols).format(x)`
             if let Expr::New { class, args: ctor } = target.as_ref() {
                 if &**name == "format" && matches!(&**class, "SimpleDateFormat" | "DecimalFormat") {
                     let pattern = ctor.first().map(|e| eval(e, scope, env)).transpose()?.unwrap_or(Value::Null);
+                    let locale = formatter_locale(class, ctor.get(1), scope, env)?;
                     let value = args.first().map(|e| eval(e, scope, env)).transpose()?.unwrap_or(Value::Null);
-                    return format_with(class, &pattern.to_java_string(), &value, env.locale);
+                    return format_with(class, &pattern.to_java_string(), &value, locale);
                 }
             }
             // `java.util.Base64.getDecoder().decode(s)`
@@ -248,6 +249,110 @@ pub fn truthy(v: &Value, env: &EvalEnv) -> Result<bool> {
         Value::Null => Err(Error::eval(format!("{NULL_POINTER}null used as a boolean condition"))),
         other => Err(Error::eval(format!("{} used as a boolean condition", other.type_name()))),
     }
+}
+
+/// The locale a `new SimpleDateFormat(pattern, second)` or `new DecimalFormat(pattern, second)`
+/// writes in: the one `second` names, else the report's.
+fn formatter_locale<'a>(class: &str, second: Option<&Expr>, scope: &dyn Scope, env: &EvalEnv<'a>) -> Result<&'a Locale> {
+    let Some(second) = second else { return Ok(env.locale) };
+    match named_locale(second, scope, env) {
+        Ok(Some(locale)) => Ok(locale),
+        Ok(None) => Err(Error::eval(format!("{NULL_POINTER}new {class}() with a null locale"))),
+        // What cannot be read here (`Locale.getDefault()`, `new DateFormatSymbols(...)`, a class
+        // of the application) leaves the report's locale, rather than no report at all.
+        Err(Error::Eval(_)) => Ok(env.locale),
+        Err(e) => Err(e),
+    }
+}
+
+/// The locale `expr` names, itself or as the `DecimalFormatSymbols` of one: None when it is
+/// null, an error when it cannot be read as a locale.
+fn named_locale<'a>(expr: &Expr, scope: &dyn Scope, env: &EvalEnv<'a>) -> Result<Option<&'a Locale>> {
+    let named = |e: &Expr| named_locale(e, scope, env);
+    let unreadable = || Error::eval("not a locale");
+    let (class, name, args) = match expr {
+        Expr::Cond(c, t, f) => return named(if truthy(&eval(c, scope, env)?, env)? { t } else { f }),
+        Expr::Elvis(a, b) => return named(if groovy_truth(&eval(a, scope, env)?) { a } else { b }),
+        Expr::Cast(_, e) => return named(e),
+        Expr::New { class, args } => (&**class, "new", args.as_slice()),
+        Expr::Static { class, name, args } => (&**class, &**name, args.as_slice()),
+        Expr::StaticField { class, name } => (&**class, &**name, &[][..]),
+        _ => {
+            return match eval(expr, scope, env)? {
+                // A locale is its tag in expressions, as `$P{REPORT_LOCALE}` is.
+                Value::Str(tag) => {
+                    let (language, country) = tag_parts(&tag);
+                    java_locale(language, country).map(Some).ok_or_else(unreadable)
+                }
+                // JasperReports fills in a null REPORT_LOCALE.
+                Value::Null if matches!(expr, Expr::Param(n) if &**n == "REPORT_LOCALE") => Ok(Some(env.locale)),
+                Value::Null => Ok(None),
+                _ => Err(unreadable()),
+            };
+        }
+    };
+    // The root locale has no country and so no currency, as `en`. Java writes its names of days
+    // and months in short (`Tue`, `Dec`), which ferroreport has no data for.
+    let or_root = |locale: Option<&'static Locale>| Ok(Some(locale.unwrap_or_else(|| Locale::from_tag("en"))));
+    match (class, name) {
+        ("DecimalFormatSymbols", "new" | "getInstance") => args.first().map_or(Ok(Some(env.locale)), named),
+        ("Locale", "new" | "of" | "forLanguageTag") => {
+            let args = args.iter().map(|e| eval(e, scope, env)).collect::<Result<Vec<_>>>()?;
+            if args.iter().any(Value::is_null) {
+                return Ok(None);
+            }
+            let part = |i: usize| args.get(i).map(Value::to_java_string).unwrap_or_default();
+            let first = part(0);
+            if name != "forLanguageTag" {
+                return or_root(java_locale(&first, &part(1)));
+            }
+            // Only hyphens separate the parts of a language tag: `es_ES` is none.
+            let (language, country) = if first.contains('_') { ("", "") } else { tag_parts(&first) };
+            or_root(java_locale(language, country))
+        }
+        ("Locale", "ROOT") => or_root(None),
+        ("Locale", constant) => Ok(Some(Locale::from_tag(locale_constant(constant).ok_or_else(unreadable)?))),
+        _ => Err(unreadable()),
+    }
+}
+
+/// The language and the country of a tag such as `es_ES`, `fr-Latn-CA` or `de-DE-1996`: a script
+/// (four letters) may come between them, and what follows does not change how ferroreport writes.
+fn tag_parts(tag: &str) -> (&str, &str) {
+    let mut parts = tag.split(['_', '-']);
+    (parts.next().unwrap_or(""), parts.find(|p| p.len() != 4).unwrap_or(""))
+}
+
+/// The locale of `new Locale(language, country)`. A country that is none leaves the language's;
+/// None when the language is none, such as the `pt_BR` of `new Locale("pt_BR")`.
+fn java_locale(language: &str, country: &str) -> Option<&'static Locale> {
+    let tag = |country: &str| crate::format::locale::java_tag(&format!("{language}_{country}"));
+    tag(country).or_else(|| tag("")).map(|tag| Locale::from_tag(&tag))
+}
+
+/// The tag of a constant of `java.util.Locale`.
+fn locale_constant(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "US" => "en_US",
+        "UK" => "en_GB",
+        "CANADA" => "en_CA",
+        "CANADA_FRENCH" => "fr_CA",
+        "FRANCE" => "fr_FR",
+        "GERMANY" => "de_DE",
+        "ITALY" => "it_IT",
+        "JAPAN" => "ja_JP",
+        "KOREA" => "ko_KR",
+        "CHINA" | "PRC" | "SIMPLIFIED_CHINESE" => "zh_CN",
+        "TAIWAN" | "TRADITIONAL_CHINESE" => "zh_TW",
+        "ENGLISH" => "en",
+        "FRENCH" => "fr",
+        "GERMAN" => "de",
+        "ITALIAN" => "it",
+        "JAPANESE" => "ja",
+        "KOREAN" => "ko",
+        "CHINESE" => "zh",
+        _ => return None,
+    })
 }
 
 fn format_with(class: &str, pattern: &str, value: &Value, locale: &Locale) -> Result<Value> {

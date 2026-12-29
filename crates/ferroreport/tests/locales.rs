@@ -652,3 +652,145 @@ fn a_template_cannot_declare_the_hidden_locale_parameter() {
         assert!(ferroreport::parse(&template).is_err());
     }
 }
+
+/// What each expression prints in a report of locale `tag`. The parameter `loc` is the locale
+/// es_ES, `posix` one with a variant and `none` null; 1798553229000 is 2026-12-29T14:07:09Z.
+fn printed(tag: &str, expressions: &[String]) -> Vec<String> {
+    let fields: String = expressions
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            format!(
+                r#"<textField><reportElement x="0" y="{}" width="555" height="12"/><textFieldExpression><![CDATA[{e}]]></textFieldExpression></textField>"#,
+                i * 12
+            )
+        })
+        .collect();
+    let template = format!(
+        r#"<jasperReport name="given" pageWidth="595" pageHeight="842" columnWidth="555" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20" whenNoDataType="AllSectionsNoDetail">
+  <parameter name="loc" class="java.util.Locale"/>
+  <parameter name="posix" class="java.util.Locale"/>
+  <parameter name="none" class="java.util.Locale"/>
+  <title><band height="{}">{fields}</band></title>
+</jasperReport>"#,
+        expressions.len() * 12
+    );
+    let mut params = serde_json::json!({"loc": "es_ES", "posix": "es_ES_POSIX"});
+    // A null REPORT_LOCALE, which JasperReports fills in, instead of none.
+    if let Some(tag) = tag.strip_suffix(" null") {
+        params["REPORT_LOCALE"] = serde_json::Value::Null;
+        return template_lines(&template, Renderer::new().locale(tag), params);
+    }
+    template_lines(&template, Renderer::new().locale(tag), params)
+}
+
+fn date_with(second: &str) -> String {
+    format!(r#"new java.text.SimpleDateFormat("EEEE d MMMM yyyy", {second}).format(new java.util.Date(1798553229000L))"#)
+}
+
+fn number_with(symbols: &str) -> String {
+    format!(r##"new java.text.DecimalFormat("#,##0.00 ¤", {symbols}).format(1234567.5)"##)
+}
+
+/// A date format made with a locale writes in it, whatever the report's: the texts are what
+/// JasperReports 6.20.6 fills on Java 21, the same in reports of en_US and es_DO.
+#[test]
+fn a_date_format_writes_in_the_locale_it_is_given() {
+    let cases = [
+        ("java.util.Locale.US", "Tuesday 29 December 2026"),
+        ("Locale.FRANCE", "mardi 29 décembre 2026"),
+        ("java.util.Locale.GERMAN", "Dienstag 29 Dezember 2026"),
+        ("java.util.Locale.ITALY", "martedì 29 dicembre 2026"),
+        ("java.util.Locale.JAPAN", "火曜日 29 12月 2026"),
+        ("$P{loc}", "martes 29 diciembre 2026"),
+        ("(1 > 0 ? java.util.Locale.CANADA_FRENCH : java.util.Locale.UK)", "mardi 29 décembre 2026"),
+    ];
+    let expressions: Vec<_> = cases.iter().map(|(locale, _)| date_with(locale)).collect();
+    let expected: Vec<_> = cases.iter().map(|&(_, text)| text).collect();
+    for tag in ["en_US", "es_DO", "de_DE"] {
+        assert_eq!(printed(tag, &expressions), expected, "{tag}");
+    }
+}
+
+/// The same for a number format made with the symbols of a locale.
+#[test]
+fn a_number_format_writes_with_the_symbols_it_is_given() {
+    let cases = [
+        ("new java.text.DecimalFormatSymbols(java.util.Locale.US)", "1,234,567.50 $"),
+        ("new java.text.DecimalFormatSymbols(java.util.Locale.UK)", "1,234,567.50 £"),
+        ("new java.text.DecimalFormatSymbols(Locale.FRANCE)", "1\u{202F}234\u{202F}567,50 €"),
+        ("new java.text.DecimalFormatSymbols(java.util.Locale.CANADA_FRENCH)", "1\u{A0}234\u{A0}567,50 $"),
+        ("new java.text.DecimalFormatSymbols(java.util.Locale.GERMAN)", "1.234.567,50 ¤"),
+        ("new java.text.DecimalFormatSymbols($P{loc})", "1.234.567,50 €"),
+        ("java.text.DecimalFormatSymbols.getInstance(java.util.Locale.GERMANY)", "1.234.567,50 €"),
+        (
+            "(1 > 0 ? new java.text.DecimalFormatSymbols(java.util.Locale.FRANCE) : new java.text.DecimalFormatSymbols(java.util.Locale.US))",
+            "1\u{202F}234\u{202F}567,50 €",
+        ),
+    ];
+    let expressions: Vec<_> = cases.iter().map(|(symbols, _)| number_with(symbols)).collect();
+    let expected: Vec<_> = cases.iter().map(|&(_, text)| text).collect();
+    for tag in ["en_US", "es_DO", "de_DE"] {
+        assert_eq!(printed(tag, &expressions), expected, "{tag}");
+    }
+}
+
+/// Every way to name a locale in an expression, with the date and the number JasperReports
+/// 6.20.6 writes for it on Java 21.
+#[test]
+fn a_locale_is_made_as_java_makes_it() {
+    let cases = [
+        (r#"new java.util.Locale("es", "ES")"#, "martes 29 diciembre 2026", "1.234.567,50 €"),
+        (r#"new Locale("fr")"#, "mardi 29 décembre 2026", "1\u{202F}234\u{202F}567,50 ¤"),
+        (r#"new java.util.Locale("ES", "do")"#, "martes 29 diciembre 2026", "1,234,567.50 RD$"),
+        (r#"new java.util.Locale("de", "")"#, "Dienstag 29 Dezember 2026", "1.234.567,50 ¤"),
+        (r#"new java.util.Locale("es", "Spain")"#, "martes 29 diciembre 2026", "1.234.567,50 ¤"),
+        (r#"new java.util.Locale("es", "ES", "POSIX")"#, "martes 29 diciembre 2026", "1.234.567,50 €"),
+        (r#"java.util.Locale.of("it", "IT")"#, "martedì 29 dicembre 2026", "1.234.567,50 €"),
+        (r#"java.util.Locale.forLanguageTag("es-ES")"#, "martes 29 diciembre 2026", "1.234.567,50 €"),
+        (r#"java.util.Locale.forLanguageTag("fr-Latn-CA")"#, "mardi 29 décembre 2026", "1\u{A0}234\u{A0}567,50 $"),
+        (r#"java.util.Locale.forLanguageTag("de-DE-u-co-phonebk")"#, "Dienstag 29 Dezember 2026", "1.234.567,50 €"),
+    ];
+    let dates: Vec<_> = cases.iter().map(|(locale, ..)| date_with(locale)).collect();
+    let numbers: Vec<_> =
+        cases.iter().map(|(locale, ..)| number_with(&format!("new java.text.DecimalFormatSymbols({locale})"))).collect();
+    assert_eq!(printed("ja_JP", &dates), cases.map(|(_, date, _)| date));
+    assert_eq!(printed("ja_JP", &numbers), cases.map(|(.., number)| number));
+}
+
+/// `new Locale("pt_BR")` and `forLanguageTag("es_ES")` are not the locales they look like: they
+/// write numbers as the root locale does. (JasperReports 6.20.6 on Java 21.)
+#[test]
+fn a_misspelled_locale_is_not_guessed() {
+    for locale in [r#"new java.util.Locale("pt_BR")"#, r#"java.util.Locale.forLanguageTag("es_ES")"#, "java.util.Locale.ROOT"] {
+        let number = number_with(&format!("new java.text.DecimalFormatSymbols({locale})"));
+        assert_eq!(printed("de_DE", &[number]), ["1,234,567.50 ¤"], "{locale}");
+    }
+}
+
+/// A null locale is a NullPointerException in Java, which makes the expression null.
+#[test]
+fn a_null_locale_makes_the_expression_null() {
+    let expressions = [
+        date_with("$P{none}"),
+        number_with("new java.text.DecimalFormatSymbols($P{none})"),
+        number_with("java.text.DecimalFormatSymbols.getInstance($P{none})"),
+        date_with("new java.util.Locale($P{none})"),
+        date_with("java.util.Locale.forLanguageTag($P{none})"),
+    ];
+    assert_eq!(printed("en_US", &expressions), ["null"; 5]);
+}
+
+/// A second argument that names no locale leaves the report's, which stands for Java's default
+/// one, and what cannot be read as a locale does not stop the report. pt_AO keeps its own
+/// currency sign.
+#[test]
+fn without_a_locale_a_format_writes_in_the_reports() {
+    let numbers = ["new java.text.DecimalFormatSymbols()", "java.text.DecimalFormatSymbols.getInstance()"].map(number_with);
+    assert_eq!(printed("de_DE", &numbers), ["1.234.567,50 €"; 2]);
+    assert_eq!(printed("pt_AO", &numbers), ["1\u{A0}234\u{A0}567,50 Kz"; 2]);
+    let dates =
+        ["java.util.Locale.getDefault()", "com.example.Reports.locale()", "$P{posix}", "$P{REPORT_LOCALE}"].map(date_with);
+    assert_eq!(printed("es_ES", &dates), ["martes 29 diciembre 2026"; 4]);
+    assert_eq!(printed("es_ES null", &dates), ["martes 29 diciembre 2026"; 4]);
+}

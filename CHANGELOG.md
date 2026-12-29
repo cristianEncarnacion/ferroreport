@@ -4,6 +4,14 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
 [semantic versioning](https://semver.org); what that covers is in the README under
 [Stability](README.md#stability).
 
+## Unreleased
+
+- **Formats made with a locale write in it**: `new SimpleDateFormat("MMMM", Locale.FRANCE)` and
+  `new DecimalFormat("#,##0.00", new DecimalFormatSymbols(Locale.GERMANY))` (or
+  `DecimalFormatSymbols.getInstance(...)`) wrote in the report's locale. The locale can be a
+  constant (`Locale.US`), `new Locale("es", "ES")`, `Locale.of`, `Locale.forLanguageTag("es-ES")`
+  or a parameter, and a null one makes the expression null, as in JasperReports.
+
 ## 1.12.1
 
 A security fix for `ferroreport serve`: update if it runs behind a proxy. Also a library for .NET,
