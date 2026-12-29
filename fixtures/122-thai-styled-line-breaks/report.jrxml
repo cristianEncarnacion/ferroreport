@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" name="thai-styled-line-breaks" pageWidth="595" pageHeight="842" columnWidth="555" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20">
+	<property name="net.sf.jasperreports.export.pdf.force.linebreak.policy" value="true"/>
+	<style name="Base" isDefault="true" fontName="FreeSerif" fontSize="14"/>
+	<field name="note" class="java.lang.String"/>
+	<title>
+		<band height="490">
+			<staticText>
+				<reportElement x="0" y="0" width="178" height="130"/>
+				<box padding="4"><pen lineWidth="0.5"/></box>
+				<textElement markup="styled"/>
+				<text><![CDATA[บริษัทขอเรียนให้ท่านทราบว่า<style isBold="true" forecolor="#CC0000">ยอดขาย</style>ในเดือนมกราคมเพิ่มขึ้นจากเดือนก่อน เนื่องจากลูกค้าสั่งซื้อสินค้าผ่านทางเว็บไซต์มากขึ้น]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="188" y="0" width="178" height="130"/>
+				<box padding="4"><pen lineWidth="0.5"/></box>
+				<textElement textAlignment="Justified" markup="html"/>
+				<text><![CDATA[<p>บริษัทขอเรียนให้ท่านทราบว่า<b>ยอดขาย</b>ในเดือนมกราคมเพิ่มขึ้นจากเดือนก่อน เนื่องจากลูกค้าสั่งซื้อสินค้าผ่านทางเว็บไซต์มากขึ้น</p>]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="376" y="0" width="179" height="130"/>
+				<box padding="4"><pen lineWidth="0.5"/></box>
+				<textElement markup="html"/>
+				<text><![CDATA[<ul><li>ลูกค้าต้องชำระเงินภายในเจ็ดวัน</li><li>พนักงานต้องส่งรายงาน<u>ประจำสัปดาห์</u>ก่อนเวลาห้าโมงเย็น</li></ul>]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="0" y="140" width="178" height="130"/>
+				<box padding="4"><pen lineWidth="0.5"/></box>
+				<textElement><paragraph firstLineIndent="20"/></textElement>
+				<text><![CDATA[บริษัทขอเรียนให้ท่านทราบว่ายอดขายในเดือนมกราคมเพิ่มขึ้นจากเดือนก่อน เนื่องจากลูกค้าสั่งซื้อสินค้าผ่านทางเว็บไซต์มากขึ้น]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="188" y="140" width="367" height="130"/>
+				<box padding="4"><pen lineWidth="0.5"/></box>
+				<textElement textAlignment="Right"><paragraph leftIndent="60" rightIndent="40"/></textElement>
+				<text><![CDATA[บริษัทขอเรียนให้ท่านทราบว่ายอดขายในเดือนมกราคมเพิ่มขึ้นจากเดือนก่อน เนื่องจากลูกค้าสั่งซื้อสินค้าผ่านทางเว็บไซต์มากขึ้น]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="0" y="280" width="270" height="110"/>
+				<box padding="4"><pen lineWidth="0.5"/></box>
+				<text><![CDATA[หมายเหตุ	บริษัทขอเรียนให้ท่านทราบว่ายอดขายในเดือนมกราคมเพิ่มขึ้นจากเดือนก่อน เนื่องจากลูกค้าสั่งซื้อสินค้าผ่านทางเว็บไซต์มากขึ้น]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="280" y="280" width="275" height="110"/>
+				<box padding="4"><pen lineWidth="0.5"/></box>
+				<textElement markup="styled"><paragraph><tabStop position="50"/><tabStop position="150" alignment="Right"/></paragraph></textElement>
+				<text><![CDATA[รหัส	ราคา <style isBold="true">1,250</style>	บาท
+นักเรียนไป<style isUnderline="true">โรงเรียน</style>ด้วยกันทุกวันจันทร์ถึงวันศุกร์]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="0" y="400" width="178" height="80"/>
+				<box padding="4"><pen lineWidth="0.5"/></box>
+				<textElement markup="styled"/>
+				<text><![CDATA[บริษัทตัวอย่าง(มหาชน)จำกัดแจ้งราคาสินค้า(<style isBold="true">บาท</style>)ให้ลูกค้าทราบ]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="188" y="400" width="178" height="80"/>
+				<box padding="4"><pen lineWidth="0.5"/></box>
+				<textElement markup="html"/>
+				<text><![CDATA[ส่วนลด10%สำหรับลูกค้าใหม่,ราคา<b>1,250.50</b>บาท(รวมภาษี)]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="376" y="400" width="179" height="80"/>
+				<box padding="4"><pen lineWidth="0.5"/></box>
+				<textElement><paragraph leftIndent="40"/></textElement>
+				<text><![CDATA[ส่วนลด10%สำหรับลูกค้าใหม่,ราคา1,250.50บาท(รวมภาษี)]]></text>
+			</staticText>
+		</band>
+	</title>
+	<detail>
+		<band height="24">
+			<textField textAdjust="StretchHeight">
+				<reportElement x="0" y="0" width="150" height="20"/>
+				<textElement markup="styled"/>
+				<textFieldExpression><![CDATA["<style isBold=\"true\">" + $V{REPORT_COUNT} + ".</style> " + $F{note}]]></textFieldExpression>
+			</textField>
+			<textField textAdjust="StretchHeight">
+				<reportElement x="170" y="0" width="200" height="20"/>
+				<textElement><paragraph leftIndent="10" firstLineIndent="10"/></textElement>
+				<textFieldExpression><![CDATA[$F{note} + " " + $F{note}]]></textFieldExpression>
+			</textField>
+		</band>
+	</detail>
+</jasperReport>
