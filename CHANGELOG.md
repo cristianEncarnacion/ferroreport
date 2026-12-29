@@ -6,6 +6,11 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
 
 ## Unreleased
 
+- **Security, `ferroreport serve`**: a request with a `Transfer-Encoding` other than `chunked` could
+  pass for two behind a proxy that goes by its `Content-Length` (request smuggling,
+  RUSTSEC-2026-0730), and header lines with a bare CR or LF were accepted (RUSTSEC-2026-0729; the
+  request ID, the only header sent back, was already checked). Both are answered with 400 now
+  (tiny_http 0.12.2). The other commands and the libraries are not affected.
 - **A library for .NET** (`bindings/dotnet`, .NET 8 or newer, no dependencies), with the design of
   the Java one: `Ferroreport.Local()` runs the engine as a child process and
   `Ferroreport.Server(uri, token)` talks to `ferroreport serve`. Rows stream from a `DbDataReader`
