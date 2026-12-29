@@ -567,23 +567,15 @@ struct FaceUse {
     remapper: GlyphRemapper,
     /// Glyph of the face -> its number in the subset plus one (0: not used yet).
     codes: Vec<u16>,
-    /// The glyphs used and a character each stands for, in order of first use.
-    chars: Vec<(u16, char)>,
-    /// Glyphs of shaped text that stand for something other than one character (ligatures,
-    /// conjuncts), and what they stand for.
-    strings: Vec<(u16, String)>,
+    /// What each glyph used stands for wherever the document draws it, by its number in the
+    /// subset: a character, or the text of a ligature or a conjunct.
+    texts: Vec<Option<String>>,
     resource: String,
 }
 
 impl FaceUse {
     fn new(number: usize) -> FaceUse {
-        FaceUse {
-            remapper: GlyphRemapper::new(),
-            codes: Vec::new(),
-            chars: Vec::new(),
-            strings: Vec::new(),
-            resource: format!("F{number}"),
-        }
+        FaceUse { remapper: GlyphRemapper::new(), codes: Vec::new(), texts: Vec::new(), resource: format!("F{number}") }
     }
 
     /// The code that draws `glyph` in the subset font, and whether it is new.
@@ -600,38 +592,118 @@ impl FaceUse {
         (self.codes[i].wrapping_sub(1), new)
     }
 
-    /// The code that draws `glyph` in the subset font.
-    fn code(&mut self, glyph: u16, ch: char) -> u16 {
+    /// The code that draws `glyph` in the subset font. It stands for `text` from then on, if
+    /// this is its first use.
+    fn code(&mut self, glyph: u16, text: impl Into<String>) -> u16 {
         let (code, new) = self.remap(glyph);
         if new {
-            self.chars.push((glyph, ch));
+            let i = code as usize;
+            if i >= self.texts.len() {
+                self.texts.resize(i + 1, None);
+            }
+            self.texts[i] = Some(text.into());
         }
         code
     }
 
-    /// The code that draws `glyph`, a glyph of shaped text standing for `text`.
-    fn code_for(&mut self, glyph: u16, text: &str) -> u16 {
-        let (code, new) = self.remap(glyph);
-        if new {
-            let mut chars = text.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c), None) => self.chars.push((glyph, c)),
-                _ => self.strings.push((glyph, text.to_string())),
+    /// What `glyph` stands for, if the document has used it.
+    fn text(&self, glyph: u16) -> Option<&str> {
+        let code = self.codes.get(glyph as usize)?.checked_sub(1)?;
+        self.texts.get(code as usize)?.as_deref()
+    }
+}
+
+/// What each glyph of a cluster stands for, in the order they are drawn: together, the text of
+/// the cluster, or the characters it is made of.
+///
+/// A glyph alone stands for all of it. Of several, each stands for the character the font draws
+/// with it, one of the cluster's or a part of one: Thai ำ (U+0E33) is drawn as the sign ํ
+/// (U+0E4D) and the letter า (U+0E32), whose glyph other words use too. The rest (contextual
+/// forms, ligatures) take the characters left, one each and the last one all that remain; when
+/// there are more glyphs than characters, those without one stand for the whole text again. From
+/// right to left, characters are not split and the first glyph of the rest takes all that remain.
+fn glyph_texts(face: &crate::fonts::FaceData, text: &str, glyphs: &[crate::shape::Glyph]) -> Vec<String> {
+    use unicode_normalization::UnicodeNormalization;
+    let rtl = glyphs[0].rtl;
+    if glyphs.len() == 1 {
+        // From right to left, as drawn: readers reverse it.
+        return vec![if rtl { text.chars().rev().collect() } else { text.to_string() }];
+    }
+    let mut left: Vec<char> = text.chars().collect();
+    let mut texts: Vec<Option<String>> = vec![None; glyphs.len()];
+    let mut name_nominal = |left: &mut Vec<char>| {
+        for (g, t) in glyphs.iter().zip(&mut texts).filter(|(_, t)| t.is_none()) {
+            if let Some(i) = left.iter().position(|&ch| face.glyph(ch) == g.id) {
+                *t = Some(left.remove(i).to_string());
             }
         }
-        code
+    };
+    name_nominal(&mut left);
+    if !rtl {
+        let drawn = |ch: &char| glyphs.iter().any(|g| g.id == face.glyph(*ch));
+        left = left
+            .into_iter()
+            .flat_map(|ch| {
+                let parts: Vec<char> = std::iter::once(ch).nfkd().collect();
+                if parts.iter().any(drawn) {
+                    parts
+                } else {
+                    vec![ch]
+                }
+            })
+            .collect();
+        name_nominal(&mut left);
     }
+    let mut unnamed = texts.iter().filter(|t| t.is_none()).count();
+    let mut rest = left.into_iter();
+    texts
+        .into_iter()
+        .map(|t| {
+            t.unwrap_or_else(|| {
+                unnamed -= 1;
+                let share: String = rest.by_ref().take(if rtl || unnamed == 0 { usize::MAX } else { 1 }).collect();
+                if share.is_empty() {
+                    text.to_string()
+                } else {
+                    share
+                }
+            })
+        })
+        .collect()
+}
+
+/// Where the span of actual text that starts at cluster `from` of `run` ends: after the first
+/// cluster of several glyphs whose last one stands for something the cluster does not say (Thai
+/// ำ ends with the glyph of the letter า), or with the run. When the span has raised marks, it
+/// only ends there if a space follows.
+///
+/// The end is for MuPDF: up to 1.28 it repeats what follows such a cluster in the same span. The
+/// exception is for PDFium: it takes a span to be as wide as the glyphs before its first raised
+/// mark, and puts a space between the span and the next one.
+fn span_end(used: &FaceUse, run: &[(&str, &[crate::shape::Glyph])], from: usize) -> usize {
+    let level = run[from].1[0].dy;
+    let mut raised = false;
+    for (i, (text, glyphs)) in run.iter().enumerate().skip(from) {
+        raised |= glyphs.iter().any(|g| g.dy != level);
+        let ends_otherwise = glyphs.len() > 1 && used.text(glyphs[glyphs.len() - 1].id).is_some_and(|last| !text.contains(last));
+        let space_follows = run.get(i + 1).is_some_and(|(text, _)| *text == " ");
+        if ends_otherwise && (space_follows || !raised) {
+            return i + 1;
+        }
+    }
+    run.len()
 }
 
 /// Writes one shaped line: its glyphs in visual order, each placed where shaping put it
 /// (the PDF advances by the font's own widths, adjusted to the shaped advances; marks raised
 /// with the text rise).
 ///
-/// Copying gives the characters as written: a glyph maps to the characters of its cluster.
-/// Left-to-right runs whose glyphs are not one per character in reading order (Devanagari
-/// vowel signs drawn before their consonant, conjuncts, Thai marks) are also wrapped in a span
-/// whose actual text is the run as written. Right-to-left runs are left to the reader's own
-/// reordering, as for any PDF of right-to-left text, so a ligature there maps to its
+/// Copying gives the characters as written: a glyph maps to what it stands for
+/// ([`glyph_texts`]), the same in the whole document. Left-to-right runs with clusters of
+/// several glyphs (Devanagari vowel signs drawn before their consonant, Thai marks), or with a
+/// glyph that stands for something else since an earlier use, are also wrapped in spans whose
+/// actual text is the run as written ([`span_end`]). Right-to-left runs are left to the reader's
+/// own reordering, as for any PDF of right-to-left text, so a ligature there maps to its
 /// characters from left to right as drawn (lam-alef: alef, lam), which readers reverse.
 fn show_shaped(
     c: &mut Content,
@@ -673,56 +745,54 @@ fn show_shaped(
     let mut ops: Vec<Op> = Vec::new();
     // Runs of clusters of one direction.
     for run in clusters.chunk_by(|a, b| a.1[0].rtl == b.1[0].rtl) {
-        let rtl = run[0].1[0].rtl;
-        let reordered = !rtl && run.iter().any(|(t, gs)| gs.len() > 1 || t.chars().nth(1).is_some());
-        if reordered {
-            flush(c, &mut ops);
-            let actual: String = run.iter().map(|(t, _)| *t).collect();
-            c.begin_marked_content_with_properties(Name(b"Span")).properties().actual_text(TextStr(&actual));
-        }
         for &(text, glyphs) in run {
-            let mut left: Vec<char> = text.chars().collect();
-            let mut meaning: Vec<Option<String>> = glyphs
-                .iter()
-                .map(|g| {
-                    if glyphs.len() == 1 {
-                        return Some(if rtl { text.chars().rev().collect() } else { text.to_string() });
-                    }
-                    let i = left.iter().position(|&ch| face.glyph(ch) == g.id)?;
-                    Some(left.remove(i).to_string())
-                })
-                .collect();
-            for m in meaning.iter_mut().filter(|m| m.is_none()) {
-                *m = Some(if left.is_empty() { text.to_string() } else { left.drain(..).collect() });
-            }
-            for (g, m) in glyphs.iter().zip(meaning) {
-                let x = pen + g.dx as f64 * k;
-                pen += g.advance as f64 * k;
-                if text == " " {
-                    pen += line.word_spacing as f64;
+            if glyphs.iter().any(|g| used.text(g.id).is_none()) {
+                for (g, stands_for) in glyphs.iter().zip(glyph_texts(face, text, glyphs)) {
+                    used.code(g.id, stands_for);
                 }
-                let code = used.code_for(g.id, m.as_deref().unwrap_or(text));
-                let dy = r2((g.dy as f64 * k) as f32);
-                if dy != rise {
-                    flush(c, &mut ops);
-                    c.set_rise(dy);
-                    rise = dy;
-                }
-                let adjust = r2(((cur - x) * 1000.0 / size as f64) as f32);
-                if adjust != 0.0 {
-                    ops.push(Op::Adjust(adjust));
-                    cur -= adjust as f64 * size as f64 / 1000.0;
-                }
-                match ops.last_mut() {
-                    Some(Op::Show(bytes)) => bytes.extend_from_slice(&code.to_be_bytes()),
-                    _ => ops.push(Op::Show(code.to_be_bytes().to_vec())),
-                }
-                cur += (face.advance(g.id) * millis).trunc() as f64 * size as f64 / 1000.0;
             }
         }
-        if reordered {
-            flush(c, &mut ops);
-            c.end_marked_content();
+        let actual =
+            !run[0].1[0].rtl && run.iter().any(|(text, glyphs)| glyphs.len() > 1 || used.text(glyphs[0].id) != Some(*text));
+        let mut from = 0;
+        while from < run.len() {
+            let to = if actual { span_end(used, run, from) } else { run.len() };
+            if actual {
+                flush(c, &mut ops);
+                let written: String = run[from..to].iter().map(|(text, _)| *text).collect();
+                c.begin_marked_content_with_properties(Name(b"Span")).properties().actual_text(TextStr(&written));
+            }
+            for &(text, glyphs) in &run[from..to] {
+                for g in glyphs {
+                    let x = pen + g.dx as f64 * k;
+                    pen += g.advance as f64 * k;
+                    if text == " " {
+                        pen += line.word_spacing as f64;
+                    }
+                    let (code, _) = used.remap(g.id);
+                    let dy = r2((g.dy as f64 * k) as f32);
+                    if dy != rise {
+                        flush(c, &mut ops);
+                        c.set_rise(dy);
+                        rise = dy;
+                    }
+                    let adjust = r2(((cur - x) * 1000.0 / size as f64) as f32);
+                    if adjust != 0.0 {
+                        ops.push(Op::Adjust(adjust));
+                        cur -= adjust as f64 * size as f64 / 1000.0;
+                    }
+                    match ops.last_mut() {
+                        Some(Op::Show(bytes)) => bytes.extend_from_slice(&code.to_be_bytes()),
+                        _ => ops.push(Op::Show(code.to_be_bytes().to_vec())),
+                    }
+                    cur += (face.advance(g.id) * millis).trunc() as f64 * size as f64 / 1000.0;
+                }
+            }
+            if actual {
+                flush(c, &mut ops);
+                c.end_marked_content();
+            }
+            from = to;
         }
     }
     flush(c, &mut ops);
@@ -2241,7 +2311,7 @@ impl<W: std::io::Write> PdfStream<W> {
             let subset =
                 subsetter::subset(&face.data, 0, &used.remapper).map_err(|e| Error::Font(format!("{}: {e}", face.family)))?;
             let glyph_set: BTreeSet<u16> =
-                used.chars.iter().map(|&(g, _)| g).chain(used.strings.iter().map(|(g, _)| *g)).collect();
+                used.codes.iter().enumerate().filter(|&(_, &code)| code != 0).map(|(glyph, _)| glyph as u16).collect();
             let base_name = format!("{}+{}", subset_tag(face_id, &glyph_set), face.postscript_name);
 
             let type0 = self.next_id();
@@ -2303,21 +2373,10 @@ impl<W: std::io::Write> PdfStream<W> {
             self.put(descriptor, &chunk)?;
 
             let mut cmap = pdf_writer::types::UnicodeCmap::new(Name(b"Custom"), system_info);
-            let mut pairs: Vec<(u16, char)> =
-                used.chars.iter().filter_map(|&(old, c)| used.remapper.get(old).map(|new| (new, c))).collect();
-            let mut multiple: Vec<(u16, &str)> =
-                used.strings.iter().filter_map(|(old, s)| used.remapper.get(*old).map(|new| (new, s.as_str()))).collect();
-            pairs.sort_unstable();
-            multiple.sort_unstable();
-            let mut multiple = multiple.into_iter().peekable();
-            for (new, c) in pairs {
-                while let Some((m, s)) = multiple.next_if(|&(m, _)| m < new) {
-                    cmap.pair_with_multiple(m, s.chars());
+            for (code, text) in used.texts.iter().enumerate() {
+                if let Some(text) = text {
+                    cmap.pair_with_multiple(code as u16, text.chars());
                 }
-                cmap.pair(new, c);
-            }
-            for (m, s) in multiple {
-                cmap.pair_with_multiple(m, s.chars());
             }
             let mut chunk = Chunk::new();
             chunk.cmap(cmap_ref, &cmap.finish());
@@ -2615,27 +2674,38 @@ fn keyed(id: usize, samples: &[u8], alpha: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    /// The decompressed streams of a PDF, as text.
-    fn streams(pdf: &[u8]) -> String {
-        let mut out = String::new();
+    /// The decompressed streams of a PDF.
+    fn stream_bytes(pdf: &[u8]) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
         let mut rest = pdf;
         while let Some(i) = rest.windows(7).position(|w| w == b"stream\n") {
             let body = &rest[i + 7..];
             let end = body.windows(9).position(|w| w == b"endstream").unwrap_or(body.len());
-            match miniz_oxide::inflate::decompress_to_vec_zlib(&body[..end]) {
-                Ok(data) => out.push_str(&String::from_utf8_lossy(&data)),
-                Err(_) => out.push_str(&String::from_utf8_lossy(&body[..end])),
-            }
+            out.push(miniz_oxide::inflate::decompress_to_vec_zlib(&body[..end]).unwrap_or_else(|_| body[..end].to_vec()));
             rest = &body[end..];
         }
         out
     }
 
+    /// The decompressed streams of a PDF, as text.
+    fn streams(pdf: &[u8]) -> String {
+        stream_bytes(pdf).iter().map(|s| String::from_utf8_lossy(s)).collect()
+    }
+
     fn render(text: &str, font: &str, fonts: &[(&str, Vec<u8>)]) -> String {
+        streams(&pdf(&[text], font, fonts))
+    }
+
+    /// A PDF with each of `texts` in an element of its own, one below the other.
+    fn pdf(texts: &[&str], font: &str, fonts: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let elements: String = (0..)
+            .zip(texts)
+            .map(|(i, text)| format!(r#"<staticText><reportElement x="0" y="{}" width="280" height="40"/><textElement><font fontName="{font}" size="12"/></textElement><text><![CDATA[{text}]]></text></staticText>"#, i * 40))
+            .collect();
         let template = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
-<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" name="t" whenNoDataType="AllSectionsNoDetail" pageWidth="300" pageHeight="100" columnWidth="280" leftMargin="10" rightMargin="10" topMargin="10" bottomMargin="10">
-<title><band height="40"><staticText><reportElement x="0" y="0" width="280" height="40"/><textElement><font fontName="{font}" size="12"/></textElement><text><![CDATA[{text}]]></text></staticText></band></title>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" name="t" whenNoDataType="AllSectionsNoDetail" pageWidth="300" pageHeight="400" columnWidth="280" leftMargin="10" rightMargin="10" topMargin="10" bottomMargin="10">
+<title><band height="360">{elements}</band></title>
 </jasperReport>"#
         );
         let mut r = crate::Renderer::new();
@@ -2644,7 +2714,72 @@ mod tests {
         }
         let report = r.parse(&template).unwrap();
         let doc = r.fill(&report, &[], Default::default()).unwrap();
-        streams(&r.to_pdf(&doc).unwrap())
+        r.to_pdf(&doc).unwrap()
+    }
+
+    fn free_serif() -> Option<Vec<u8>> {
+        let font = std::fs::read("/usr/share/fonts/truetype/freefont/FreeSerif.ttf").ok();
+        if font.is_none() {
+            eprintln!("FreeSerif is not installed: skipped");
+        }
+        font
+    }
+
+    /// The text of each element of a page as a PDF reader extracts it, glyph after glyph: by the
+    /// ToUnicode map and, for a reader that knows it (`actual_text`), the actual text of the
+    /// spans that have one. pdf.js, for one, does not. The page has one font.
+    fn extract(pdf: &[u8], actual_text: bool) -> Vec<String> {
+        fn utf16(hex: &str) -> String {
+            let units: Vec<u16> = (0..hex.len() / 4).map(|i| u16::from_str_radix(&hex[i * 4..][..4], 16).unwrap()).collect();
+            String::from_utf16(&units).unwrap()
+        }
+        let streams = stream_bytes(pdf);
+        let find = |what: &str| streams.iter().find(|s| s.windows(what.len()).any(|w| w == what.as_bytes())).unwrap();
+        let map: std::collections::HashMap<u16, String> = String::from_utf8_lossy(find("beginbfchar"))
+            .lines()
+            .filter_map(|l| l.strip_prefix('<')?.strip_suffix('>')?.split_once("> <"))
+            .map(|(code, text)| (u16::from_str_radix(code, 16).unwrap(), utf16(text)))
+            .collect();
+        let page = find("BT\n");
+        let (mut out, mut span, mut i) = (Vec::new(), false, 0);
+        while i < page.len() {
+            let rest = &page[i..];
+            i += 1;
+            if rest.starts_with(b"BT\n") {
+                out.push(String::new());
+            } else if rest.starts_with(b"EMC") {
+                span = false;
+            } else if let Some(text) = rest.strip_prefix(b"/ActualText <FEFF").filter(|_| actual_text) {
+                let hex: String = text.iter().take_while(|&&b| b != b'>').map(|&b| b as char).collect();
+                out.last_mut().unwrap().push_str(&utf16(&hex));
+                span = true;
+            } else if rest[0] == b'(' {
+                // A string: two bytes a glyph, some of them escaped.
+                let mut bytes = Vec::new();
+                while page[i] != b')' {
+                    let escaped = page[i] == b'\\';
+                    i += escaped as usize;
+                    bytes.push(match page[i] {
+                        b'0'..=b'7' if escaped => {
+                            i += 2;
+                            page[i - 2..=i].iter().fold(0, |n, d| n * 8 + (d - b'0'))
+                        }
+                        b'n' if escaped => b'\n',
+                        b'r' if escaped => b'\r',
+                        b't' if escaped => b'\t',
+                        b'b' if escaped => 8,
+                        b'f' if escaped => 12,
+                        b => b,
+                    });
+                    i += 1;
+                }
+                if !span {
+                    let text = bytes.chunks(2).map(|c| map[&u16::from_be_bytes([c[0], c[1]])].as_str());
+                    out.last_mut().unwrap().extend(text);
+                }
+            }
+        }
+        out
     }
 
     #[test]
@@ -2660,12 +2795,78 @@ mod tests {
 
     #[test]
     fn reordered_clusters_carry_their_text() {
-        let Ok(font) = std::fs::read("/usr/share/fonts/truetype/freefont/FreeSerif.ttf") else {
-            eprintln!("FreeSerif is not installed: skipped");
-            return;
-        };
+        let Some(font) = free_serif() else { return };
         let s = render("हिन्दी", "FreeSerif", &[("FreeSerif", font)]);
         // The vowel sign is drawn before its consonant: the span says what is written.
         assert!(s.contains("/ActualText"), "{s}");
+    }
+
+    /// The Lao vowel sign am is drawn as two glyphs, the second the one of the letter aa.
+    #[test]
+    fn a_letter_reads_as_itself_after_a_vowel_drawn_with_its_glyph() {
+        let pdf = pdf(&["ນ້ຳ", "ມາ ລາຄາ"], "DejaVu Sans", &[]);
+        assert_eq!(extract(&pdf, true), ["ນ້ຳ", "ມາ ລາຄາ"]);
+        // Without the actual text the vowel is the two signs it is made of, and the rest as written.
+        assert_eq!(extract(&pdf, false), ["ນໍ້າ", "ມາ ລາຄາ"]);
+    }
+
+    /// The same in Thai, where the letter is one of the most common ones.
+    #[test]
+    fn thai_reads_as_written_after_sara_am() {
+        let Some(font) = free_serif() else { return };
+        let written = ["ซ้ำ ร่ำ น้ำ ย้ำ", "ราคา มา", "จำนวน 2 ที่"];
+        let pdf = pdf(&written, "FreeSerif", &[("FreeSerif", font)]);
+        assert_eq!(extract(&pdf, true), written);
+        assert_eq!(extract(&pdf, false), ["ซํ้า รํ่า นํ้า ยํ้า", "ราคา มา", "จํานวน 2 ที่"]);
+    }
+
+    /// Vowels in two parts, one drawn on each side of the consonant: the second one is the glyph of
+    /// another vowel.
+    #[test]
+    fn a_vowel_reads_as_itself_after_one_drawn_with_its_glyph() {
+        let Some(font) = free_serif() else { return };
+        let written = ["কো কা", "கொ கா"];
+        let pdf = pdf(&written, "FreeSerif", &[("FreeSerif", font)]);
+        assert_eq!(extract(&pdf, true), written);
+        // As drawn: the first part of the vowel, the consonant, the second part.
+        assert_eq!(extract(&pdf, false), ["\u{9c7}ক\u{9be} কা", "\u{bc6}க\u{bbe} கா"]);
+    }
+
+    /// The actual text of each span of a page.
+    fn spans(page: &str) -> Vec<&str> {
+        page.split("/ActualText <FEFF").skip(1).filter_map(|t| t.split('>').next()).collect()
+    }
+
+    /// All of a run has actual text, spaces included, in spans that end with a vowel drawn with the
+    /// glyph of a letter (see `span_end`).
+    #[test]
+    fn a_span_ends_with_a_vowel_drawn_with_the_glyph_of_a_letter() {
+        // "ມານ້ຳ", then " ມາ".
+        assert_eq!(spans(&render("ມານ້ຳ ມາ", "DejaVu Sans", &[])), ["0EA10EB20E990EC90EB3", "00200EA10EB2"]);
+    }
+
+    /// A zero width space, which tells where a Thai or Lao word ends, is drawn with the glyph of
+    /// the space: the span goes on, or readers lose it.
+    #[test]
+    fn a_span_goes_on_after_a_zero_width_space() {
+        let s = render("ມາ ມາ\u{200b}ມ້າ", "DejaVu Sans", &[]);
+        assert_eq!(spans(&s), ["0EA10EB200200EA10EB2200B0EA10EC90EB2"]);
+    }
+
+    /// FreeSerif raises the signs it draws in Thai sara am: the span goes on to the next space.
+    #[test]
+    fn a_span_with_raised_marks_ends_before_a_space() {
+        let Some(font) = free_serif() else { return };
+        // A letter follows the vowel of "จำนวน", a space the one of "ทำ".
+        let s = render("จำนวน ทำ มา", "FreeSerif", &[("FreeSerif", font)]);
+        assert_eq!(spans(&s), ["0E080E330E190E270E1900200E170E33", "00200E210E32"]);
+    }
+
+    /// A glyph stands for one text in the whole document, the one of its first use: here the box
+    /// the font draws for every character it does not have.
+    #[test]
+    fn a_glyph_first_used_for_another_text_reads_as_written() {
+        let written = ["ມາ 漢", "ມາ 字"];
+        assert_eq!(extract(&pdf(&written, "DejaVu Sans", &[]), true), written);
     }
 }
