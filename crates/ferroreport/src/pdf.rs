@@ -2658,6 +2658,27 @@ mod tests {
         assert!(!s.contains("ActualText"));
     }
 
+    /// The marks of a word are drawn where shaping put them: raised, or lowered, and moved
+    /// sideways, with the pen back in its place for what follows.
+    #[test]
+    fn marks_are_drawn_at_their_offsets() {
+        // The operators that show and raise glyphs, without the glyphs.
+        let moves = |s: &str| -> Vec<String> {
+            let shown = s.lines().filter(|l| l.ends_with(" Ts") || l.ends_with(" TJ"));
+            shown.map(|l| l.split_once('(').map_or(l, |(before, _)| before).to_string()).collect()
+        };
+        // 12 points: the tone mark of ປູ່ is 117 thousandths of an em up.
+        assert_eq!(moves(&render("ປູ່ປ", "DejaVu Sans", &[])), ["[", "1.41 Ts", "[", "0 Ts", "["]);
+        let Ok(font) = std::fs::read("/usr/share/fonts/truetype/freefont/FreeSerif.ttf") else {
+            eprintln!("FreeSerif is not installed: skipped");
+            return;
+        };
+        // The ring of น้ำ is 20 thousandths to the left and 156 down, then its tone mark is 13 to
+        // the right and 18 up.
+        let s = render("น้ำ", "FreeSerif", &[("FreeSerif", font)]);
+        assert_eq!(moves(&s), ["[", "-1.87 Ts", "[20 ", "0.22 Ts", "[-33 ", "0 Ts", "[13 "]);
+    }
+
     #[test]
     fn reordered_clusters_carry_their_text() {
         let Ok(font) = std::fs::read("/usr/share/fonts/truetype/freefont/FreeSerif.ttf") else {

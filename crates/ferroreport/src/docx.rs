@@ -679,12 +679,56 @@ mod tests {
         render(&template, rows)
     }
 
+    /// Where the run whose text starts with `text` has its text.
+    fn text_at(xml: &str, text: &str) -> usize {
+        xml.find(&format!("<w:t xml:space=\"preserve\">{text}")).unwrap_or_else(|| panic!("{text}"))
+    }
+
     /// The paragraph properties of the paragraph whose text starts with `text`.
     fn props<'a>(xml: &'a str, text: &str) -> &'a str {
-        let at = xml.find(&format!("<w:t xml:space=\"preserve\">{text}")).unwrap_or_else(|| panic!("{text}"));
+        let at = text_at(xml, text);
         let start = xml[..at].rfind("<w:pPr>").unwrap();
         let end = start + xml[start..].find("</w:pPr>").unwrap();
         &xml[start + "<w:pPr>".len()..end]
+    }
+
+    /// Word takes the size, bold and italic of complex scripts from properties of their own
+    /// (`w:szCs`, `w:bCs` and `w:iCs`; ECMA-376 Part 1, 17.3.2), and their font from `w:cs`:
+    /// without them Thai text would show in the default size, neither bold nor italic. A run in
+    /// another script does not have the three, though it is in the same element. Both layouts of
+    /// the document write them.
+    #[test]
+    fn complex_scripts_have_properties_of_their_own() {
+        let text = |y: u32, attributes: &str, text: &str| {
+            format!(
+                r#"<staticText><reportElement x="0" y="{y}" width="280" height="30"/><textElement {attributes}><font fontName="DejaVu Sans" size="14" isBold="true" isItalic="true"/></textElement><text><![CDATA[{text}]]></text></staticText>"#
+            )
+        };
+        let body = [text(0, "", "ยอดรวม"), text(40, "", "Total"), text(80, r#"markup="styled""#, "Sales <u>ยอดขาย</u>")].concat();
+        for flow in [false, true] {
+            let template = format!(
+                r#"<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" name="t" whenNoDataType="AllSectionsNoDetail" pageWidth="300" pageHeight="200" columnWidth="280" leftMargin="10" rightMargin="10" topMargin="10" bottomMargin="10"><property name="ferroreport.export.docx.flow" value="{flow}"/><title><band height="120">{body}</band></title></jasperReport>"#
+            );
+            let (xml, _) = render(&template, serde_json::json!([]));
+            assert_eq!(xml.contains("<w:tbl>"), !flow, "the layout asked for");
+            // The properties of the run whose text starts with `text`.
+            let run = |text: &str| {
+                let at = text_at(&xml, text);
+                &xml[xml[..at].rfind("<w:rPr>").unwrap()..at]
+            };
+            for thai in ["ยอดรวม", "ยอดขาย"] {
+                let run = run(thai);
+                for property in
+                    ["w:cs=\"DejaVu Sans\"", "<w:b/><w:bCs/>", "<w:i/><w:iCs/>", "<w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/>"]
+                {
+                    assert!(run.contains(property), "{thai}, flow {flow}: {property} in {run}");
+                }
+            }
+            for latin in ["Total", "Sales "] {
+                let run = run(latin);
+                assert!(run.contains("<w:b/><w:i/>") && !run.contains("Cs"), "{latin}, flow {flow}: {run}");
+            }
+        }
     }
 
     /// Spacing before and after, line spacing, indents and tab stops, as JasperReports 6.20.6

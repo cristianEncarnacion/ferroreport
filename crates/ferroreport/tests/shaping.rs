@@ -22,6 +22,11 @@ fn text(y: u32, w: u32, align: &str, s: &str) -> String {
 
 /// The lines of every text drawn, element by element.
 fn lines(renderer: &mut Renderer, template: &str) -> Vec<Vec<PrintLine>> {
+    lines_of_rows(renderer, template, "[]")
+}
+
+/// The same for a template filled with the rows of a JSON array.
+fn lines_of_rows(renderer: &mut Renderer, template: &str, rows: &str) -> Vec<Vec<PrintLine>> {
     fn walk(items: &[PrintItem], out: &mut Vec<Vec<PrintLine>>) {
         for item in items {
             match item {
@@ -33,7 +38,8 @@ fn lines(renderer: &mut Renderer, template: &str) -> Vec<Vec<PrintLine>> {
         }
     }
     let report = renderer.parse(template).unwrap();
-    let doc = renderer.fill(&report, &[], Default::default()).unwrap();
+    let records = ferroreport::data::records_from_json(&report, &serde_json::from_str(rows).unwrap()).unwrap();
+    let doc = renderer.fill(&report, &records, Default::default()).unwrap();
     let mut out = Vec::new();
     for page in &doc.pages {
         walk(&page.items, &mut out);
@@ -221,4 +227,93 @@ fn a_subreports_locale_does_not_change_the_parents_hyphenation() {
     assert_eq!(texts.len(), 2);
     assert!(texts[0].iter().any(|line| line.ends_with('-')));
     assert_eq!(texts[0], texts[1]);
+}
+
+/// Every line of fixture 111 ends where JasperReports 6.20.6 ends it in a Thai Java runtime.
+/// `tools/compare.py` cannot see it: the fixture is APPROXIMATE, for its marks, so only its page
+/// count is compared.
+#[test]
+#[cfg(feature = "dictionary-breaks")]
+fn thai_lines_end_where_jasperreports_ends_them() {
+    let Some(font) = free_serif() else {
+        eprintln!("FreeSerif is not installed: skipped");
+        return;
+    };
+    let mut r = Renderer::new();
+    r.register_font("FreeSerif", false, false, font).unwrap();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/111-thai-line-breaks");
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    let all = lines_of_rows(&mut r, &read("report.jrxml"), &read("data.json"));
+    let all: Vec<Vec<&str>> = all.iter().map(|element| element.iter().map(|l| l.text.trim_end()).collect()).collect();
+    let expected: [&[&str]; 11] = [
+        &[
+            "บริษัทขอเรียนให้ท่านทราบว่าย",
+            "อดขายในเดือนมกราคมเพิ่มขึ้น",
+            "จากเดือนก่อน เนื่องจากลูกค้าสั่ง",
+            "ซื้อสินค้าผ่านทางเว็บไซต์มากขึ้น",
+            "และสาขาในต่างจังหวัดเปิดให้",
+            "บริการทุกวัน",
+        ],
+        &[
+            "บริษัทขอเรียนให้ท่านทราบ",
+            "ว่ายอดขายในเดือนมกราคม",
+            "เพิ่มขึ้นจากเดือนก่อน",
+            "เนื่องจากลูกค้าสั่งซื้อสินค้า",
+            "ผ่านทางเว็บไซต์มากขึ้น และ",
+            "สาขาในต่างจังหวัดเปิดให้",
+            "บริการทุกวัน",
+        ],
+        &[
+            "บริษัทขอเรียนให้ท่านทราบว่ายอดขายในเดือน",
+            "มกราคมเพิ่มขึ้นจากเดือนก่อน เนื่องจากลูกค้าสั่ง",
+            "ซื้อสินค้าผ่านทางเว็บไซต์มากขึ้น และสาขาใน",
+            "ต่างจังหวัดเปิดให้บริการทุกวัน",
+        ],
+        &["ราคา 1,250 บาทต่อชิ้น สั่งครบ100ชิ้นลด10% ใช้ได้", "กับWindowsและLinux (ดูรายละเอียดด้านล่าง)"],
+        &["ลูกค้าหลายๆคนในกรุงเทพฯต้องการใบเสร็จรับเงิน/ใบ", "กำกับภาษี", "ย่อหน้าที่สอง: กรุณาติดต่อฝ่ายบัญชีภายในเจ็ดวัน"],
+        &["นักเรียนไปโรงเรียนด้วยกัน", "ทุกวันจันทร์ถึงวันศุกร์"],
+        &["นักเรียนไปโรงเรียนด้วยกันทุกวันจันทร์ถึงวันศุกร์ นักเรียนไปโรงเรียนด้วย", "กันทุกวันจันทร์ถึงวันศุกร์"],
+        &["พนักงานต้องส่งรายงานประจำ", "สัปดาห์ก่อนเวลาห้าโมงเย็น"],
+        &["พนักงานต้องส่งรายงานประจำสัปดาห์ก่อนเวลาห้าโมงเย็น พนักงานต้องส่ง", "รายงานประจำสัปดาห์ก่อนเวลาห้าโมงเย็น"],
+        &["อากาศร้อนมากในฤดูร้อน ควร", "ดื่มน้ำบ่อยๆและพักผ่อนให้", "เพียงพอ"],
+        &["อากาศร้อนมากในฤดูร้อน ควรดื่มน้ำบ่อยๆและพักผ่อนให้เพียงพอ อากาศร้อน", "มากในฤดูร้อน ควรดื่มน้ำบ่อยๆและพักผ่อนให้เพียงพอ"],
+    ];
+    assert_eq!(all, expected);
+}
+
+/// Vowel signs and tone marks sit where the font's anchors (GPOS) put them: over another mark, or
+/// clear of a tall consonant. JasperReports' PDF does not place them (fixture 111), so the offsets,
+/// in thousandths of an em, were measured in Java: `Font.layoutGlyphVector`, which shapes with
+/// HarfBuzz, gives these for the same fonts.
+#[test]
+fn marks_sit_where_the_font_puts_them() {
+    let offsets = |font: &str, data: Option<Vec<u8>>, word: &str| -> Vec<(i32, i32)> {
+        let mut r = Renderer::new();
+        if let Some(data) = data {
+            r.register_font(font, false, false, data).unwrap();
+        }
+        let all = lines(&mut r, &report(&text(0, 400, "Left", word), font));
+        let glyphs = &all[0][0].shaped.as_ref().unwrap().glyphs;
+        glyphs.iter().map(|g| (g.dx.round() as i32, g.dy.round() as i32)).collect()
+    };
+    // Lao, in the bundled DejaVu Sans: a vowel sign, higher over the tall ຝ, and a tone mark.
+    assert_eq!(offsets("DejaVu Sans", None, "ທີ"), [(0, 0), (0, 11)]);
+    assert_eq!(offsets("DejaVu Sans", None, "ຝີ"), [(0, 0), (0, 89)]);
+    assert_eq!(offsets("DejaVu Sans", None, "ປູ່"), [(0, 0), (0, 0), (0, 117)]);
+    let Some(font) = free_serif() else {
+        eprintln!("FreeSerif is not installed: skipped");
+        return;
+    };
+    // Those of FreeSerif 0412.4273, Ubuntu's; its release of 2012 differs by up to 5.
+    let thai = |word: &str, expected: &[(i32, i32)]| {
+        let got = offsets("FreeSerif", Some(font.clone()), word);
+        let near = |(a, b): (&(i32, i32), &(i32, i32))| (a.0 - b.0).abs() <= 5 && (a.1 - b.1).abs() <= 5;
+        assert!(got.len() == expected.len() && got.iter().zip(expected).all(near), "{word}: {got:?}, not {expected:?}");
+    };
+    thai("ที่", &[(0, 0), (-15, -2), (-27, 141)]);
+    thai("ป่า", &[(0, 0), (-148, -105), (0, 0)]);
+    thai("ปู่", &[(0, 0), (-14, 1), (-148, -105)]);
+    thai("กุ้ง", &[(0, 0), (-13, 1), (1, -122), (0, 0)]);
+    // The ring of ำ goes under the tone mark, though it is written after it.
+    thai("น้ำ", &[(0, 0), (-20, -156), (13, 18), (0, 0)]);
 }

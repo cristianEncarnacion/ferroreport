@@ -22,6 +22,12 @@ jobs:
           components: clippy, rustfmt
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --exclude ferroreport-python -- -D warnings
+      # Some Devanagari and Thai tests are set in GNU FreeSerif and are skipped without it.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y -q fonts-freefont-ttf > /dev/null
+          test -f /usr/share/fonts/truetype/freefont/FreeSerif.ttf
       - run: cargo test
 
   # The oldest Rust the library promises to build with (rust-version in Cargo.toml).
@@ -229,6 +235,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      # The word finder of the package (feature `model-breaks`) is not the one `cargo test` runs.
+      - run: cargo test -p ferroreport --lib --no-default-features --features hyphenation,model-breaks
       - run: bindings/wasm/build.sh
       - run: node bindings/wasm/tests/smoke.mjs
       - run: node bindings/wasm/tests/designer.mjs
