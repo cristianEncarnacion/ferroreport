@@ -4,6 +4,18 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
 [semantic versioning](https://semver.org); what that covers is in the README under
 [Stability](README.md#stability).
 
+## Unreleased
+
+- **PDF text copies as written in Edge and Firefox too**: a letter drawn with several
+  glyphs (Thai `ดื่`, `น้ำ`, Lao, Khmer and Myanmar syllables, Hindi, Bengali and Tamil vowel
+  signs) is now one glyph of the embedded font that stands for all of its text, as an `é` is.
+  Edge and Firefox ignore the actual text that said so before: they gave `ำ` as `ํ` and `า`, and
+  Edge put a space between two marks (`ดื ่ม`). A zero width space no longer reads as a space, nor
+  a bracket in English text after Arabic as its mirror image. Pages look the same, and selecting
+  takes the whole letter with its marks. A PDF with such text grows by about 30 bytes for each
+  different letter with marks. Arabic and Hebrew letters and fonts with CFF outlines (most OTF
+  files) are written as before.
+
 ## 1.12.1
 
 A security fix for `ferroreport serve`: update if it runs behind a proxy. Also a library for .NET,
