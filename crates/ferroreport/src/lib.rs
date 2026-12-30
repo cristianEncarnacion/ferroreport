@@ -19,6 +19,7 @@
 pub mod barcode;
 pub mod chart;
 mod collate;
+mod composite;
 pub mod convert;
 pub mod crosstab;
 pub mod crypt;
