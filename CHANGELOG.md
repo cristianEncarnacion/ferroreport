@@ -19,7 +19,11 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
   a bracket in English text after Arabic as its mirror image. Pages look the same, and selecting
   takes the whole letter with its marks. A PDF with such text grows by about 30 bytes for each
   different letter with marks. Arabic and Hebrew letters and fonts with CFF outlines (most OTF
-  files) are written as before.
+  files) are written as before. Ghostscript, when it rewrites a PDF, loses the text of letters of
+  three characters or more ([its bug 704674](https://bugs.ghostscript.com/show_bug.cgi?id=704674));
+  the page stays the same.
+- **Different embedded fonts have different names**: two PDFs with the same letters in another
+  order had fonts of the same name, which a tool that joins PDFs can take one for the other.
 
 ## 1.12.1
 

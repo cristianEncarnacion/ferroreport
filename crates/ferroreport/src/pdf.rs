@@ -16,7 +16,7 @@ use crate::model::{Color, LineStyle, Pen};
 use crate::print::{LinkInfo, LinkTarget, PathOp, PrintDocument, PrintItem};
 use pdf_writer::types::{CidFontType, FontFlags, FunctionShadingType, LineCapStyle, SystemInfo};
 use pdf_writer::{Chunk, Content, Filter, Finish, Name, Rect, Ref, Str, TextStr};
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use subsetter::GlyphRemapper;
 
 /// Document metadata written to the PDF info dictionary.
@@ -175,11 +175,22 @@ fn ellipse(content: &mut Content, x: f32, y: f32, w: f32, h: f32) {
     content.close_path();
 }
 
-/// Six-letter subset tag derived from the glyph set, as required for subset font names.
-fn subset_tag(face: FaceId, glyphs: &BTreeSet<u16>) -> String {
+/// Six-letter tag of a subset font's name, by what each of its codes draws: two fonts with the same
+/// name must be the same, as Ghostscript takes one for the other when it joins their PDFs.
+fn subset_tag(face: FaceId, used: &FaceUse) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ face as u64;
-    for g in glyphs {
-        h = (h ^ *g as u64).wrapping_mul(0x0100_0000_01b3);
+    let mut add = |v: u16| h = (h ^ v as u64).wrapping_mul(0x0100_0000_01b3);
+    for drawn in &used.drawn {
+        match *drawn {
+            Drawn::Glyph(glyph) => add(glyph),
+            Drawn::Cluster(i) => {
+                for part in &used.clusters[i].parts {
+                    add(part.glyph);
+                    add(part.x as u16);
+                    add(part.y as u16);
+                }
+            }
+        }
     }
     (0..6).map(|i| (b'A' + ((h >> (i * 5)) % 26) as u8) as char).collect()
 }
@@ -2534,10 +2545,7 @@ impl<W: std::io::Write> PdfStream<W> {
         for (face_id, used) in std::mem::take(&mut self.faces) {
             let face = fonts.face(face_id);
             let font = used.embed(face)?;
-            let mut glyph_set: BTreeSet<u16> =
-                used.codes.iter().enumerate().filter(|&(_, &code)| code != 0).map(|(glyph, _)| glyph as u16).collect();
-            glyph_set.extend(used.clusters.iter().flat_map(|c| &c.parts).map(|p| p.glyph));
-            let base_name = format!("{}+{}", subset_tag(face_id, &glyph_set), face.postscript_name);
+            let base_name = format!("{}+{}", subset_tag(face_id, &used), face.postscript_name);
 
             let type0 = self.next_id();
             let cid = self.next_id();
@@ -2978,6 +2986,21 @@ mod tests {
     /// A PDF with `texts` in DejaVu Sans when it cannot get any glyph more.
     fn pdf_full(texts: &[&str]) -> Vec<u8> {
         pdf(texts, "Full", &[("Full", full(dejavu_sans()))])
+    }
+
+    /// Fonts with the same glyphs but other codes, or put together otherwise, have other names.
+    #[test]
+    fn different_fonts_have_different_names() {
+        let name = |text: &str| {
+            let pdf = pdf(&[text], "DejaVu Sans", &[]);
+            let at = pdf.windows(10).position(|w| w == b"/BaseFont/" || w == b"/BaseFont ").unwrap();
+            let plus = at + pdf[at..].iter().position(|&b| b == b'+').unwrap();
+            String::from_utf8(pdf[plus - 6..plus].to_vec()).unwrap()
+        };
+        assert_eq!(name("abcd"), name("abcdabcd"));
+        assert_ne!(name("abcd"), name("dcba"));
+        // Lao, each letter with one mark or the other.
+        assert_ne!(name("ກິ ນີ"), name("ກີ ນິ"));
     }
 
     /// The text of each element of a page as a PDF reader extracts it, glyph after glyph: by the
