@@ -306,6 +306,14 @@ const PT_PT: Styles = Styles {
     time: ["HH:mm:ss zzzz", "HH:mm:ss z", "HH:mm:ss", "HH:mm"],
     glue: [", ", ", ", ", ", ", "],
 };
+/// th.
+const TH: Styles = Styles {
+    date: ["EEEEที่ d MMMM G y", "d MMMM G y", "d MMM y", "d/M/yy"],
+    time: ["H นาฬิกา mm นาที ss วินาที zzzz", "H นาฬิกา mm นาที ss วินาที z", "HH:mm:ss", "HH:mm"],
+    glue: [" ", " ", " ", " "],
+};
+/// th_TH, in the Buddhist calendar.
+const TH_TH: Styles = Styles { date: ["EEEEที่ d MMMM GGGG y", "d MMMM y", "d MMM y", "d/M/yy"], ..TH };
 
 /// The styles of the locale whose data is tagged `tag` (a [`Locale`](super::Locale)'s `tag`);
 /// en_US's for a tag without data.
@@ -361,6 +369,8 @@ pub(crate) fn styles(tag: &str) -> &'static Styles {
         "pt" | "pt_BR" => &PT,
         "pt_MO" => &PT_MO,
         "pt_PT" => &PT_PT,
+        "th" => &TH,
+        "th_TH" => &TH_TH,
         _ => &EN_US,
     }
 }

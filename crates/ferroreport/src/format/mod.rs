@@ -37,6 +37,7 @@ pub fn short_date_time(locale: &Locale) -> &'static str {
         "it_CH" => "dd.MM.yy, HH:mm",
         t if t.starts_with("de") => "dd.MM.yy, HH:mm",
         "ja" | "ja_JP" => "y/MM/dd H:mm",
+        "th" | "th_TH" => "d/M/yy HH:mm",
         "es_DO" | "es_VE" | "es_PH" => "d/M/yy, h:mm\u{202F}a",
         "es_CO" => "d/MM/yy, h:mm\u{202F}a",
         "es_PA" | "es_PR" => "MM/dd/yy, h:mm\u{202F}a",

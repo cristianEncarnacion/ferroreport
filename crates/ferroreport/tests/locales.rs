@@ -566,6 +566,89 @@ fn japanese_and_british_are_javas() {
     ]);
 }
 
+/// Thai: th_TH counts the years of a date in the Buddhist era, 543 ahead; the other Thai tags do
+/// not. The baht sign is th_TH's; the others take their country's.
+#[test]
+fn thai_is_javas() {
+    let time = "10 นาฬิกา 30 นาที 15 วินาที UTC";
+    assert_formats(&[
+        ("th_TH", ["-1,234,567.50 ฿", "-1,234,567.50", "ส. 5 ก.ย. 2569", "5/9/69 14:07", "2:07 หลังเที่ยง", time]),
+        ("th", ["-1,234,567.50 ¤", "-1,234,567.50", "ส. 5 ก.ย. 2026", "5/9/26 14:07", "2:07 หลังเที่ยง", time]),
+        ("th_LA", ["-1,234,567.50 LAK", "-1,234,567.50", "ส. 5 ก.ย. 2026", "5/9/26 14:07", "2:07 หลังเที่ยง", time]),
+        ("th_US", ["-1,234,567.50 US$", "-1,234,567.50", "ส. 5 ก.ย. 2026", "5/9/26 14:07", "2:07 หลังเที่ยง", time]),
+    ]);
+}
+
+/// Which years are Buddhist in a th_TH report is what JasperReports 6.20.6 does on Java 21: those
+/// of the text fields, `SimpleDateFormat`, `msg()` and `YEAR()`, which go by the locale's calendar.
+/// `DATEFORMAT()` writes Thai names with the Gregorian year and era, and the functions that count
+/// days go by the date alone.
+#[test]
+fn thai_years_are_buddhist_where_jasperreports_counts_them_so() {
+    let date = "new java.util.Date(1798553229000L)";
+    let field = |i: usize, pattern: &str, expression: &str| {
+        format!(
+            r#"<textField{pattern}><reportElement x="0" y="{}" width="555" height="20"/><textFieldExpression><![CDATA[{}]]></textFieldExpression></textField>"#,
+            i * 20,
+            expression.replace("DAY_", date)
+        )
+    };
+    let cases = [
+        (r#" pattern="d MMMM yyyy""#, "DAY_", "29 ธันวาคม 2569", "29 ธันวาคม 2026"),
+        (r#" pattern="d MMM yyyy""#, "DATE(2026, 12, 29)", "29 ธ.ค. 2569", "29 ธ.ค. 2026"),
+        (r#" pattern="d MMM yyyy""#, "EDATE(DAY_, 1)", "29 ม.ค. 2570", "29 ม.ค. 2027"),
+        (r#" pattern="d MMM yyyy""#, "DATERANGE(\"2026-12-29\").getStart()", "29 ธ.ค. 2569", "29 ธ.ค. 2026"),
+        ("", "new java.text.SimpleDateFormat(\"d MMMM yyyy\", $P{REPORT_LOCALE}).format(DAY_)", "29 ธันวาคม 2569", "29 ธันวาคม 2026"),
+        ("", "msg(\"{0,date,d MMMM yyyy}\", DAY_)", "29 ธันวาคม 2569", "29 ธันวาคม 2026"),
+        ("", "YEAR(DAY_)", "2569", "2026"),
+        ("", "YEAR(DATE(2024, 2, 29)) + \"|\" + ISLEAPYEAR(DATE(2024, 2, 29))", "2567|true", "2024|true"),
+        ("", "DATEFORMAT(DAY_, \"EEEE d MMMM yyyy\")", "วันอังคาร 29 ธันวาคม 2026", "วันอังคาร 29 ธันวาคม 2026"),
+        ("", "DATEFORMAT(DAY_, \"G\")", "ค.ศ.", "ค.ศ."),
+        ("", "TIME(14, 7, 9, \"h.mm a\")", "2.07 หลังเที่ยง", "2.07 หลังเที่ยง"),
+        (
+            "",
+            "MONTH(DAY_) + \"|\" + DAY(DAY_) + \"|\" + WEEKNUM(DAY_) + \"|\" + WEEKSINYEAR(DAY_) + \"|\" + DAYSINYEAR(DAY_) + \"|\" + ISLEAPYEAR(DAY_)",
+            "12|29|52|53|365|false",
+            "12|29|52|53|365|false",
+        ),
+        ("", "\"\" + DAY_", "Tue Dec 29 14:07:09 UTC 2026", "Tue Dec 29 14:07:09 UTC 2026"),
+        ("", "DATEVALUE(DAY_)", "1798553229000", "1798553229000"),
+        ("", "$P{REPORT_LOCALE}.getDisplayName($P{REPORT_LOCALE})", "ไทย (ไทย)", "ไทย"),
+    ];
+    let fields: String = cases.iter().enumerate().map(|(i, (pattern, expression, ..))| field(i, pattern, expression)).collect();
+    let template = format!(
+        r#"<jasperReport name="years" pageWidth="595" pageHeight="842" columnWidth="555" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20" whenNoDataType="AllSectionsNoDetail"><title><band height="300">{fields}</band></title></jasperReport>"#
+    );
+    let th_th: Vec<_> = cases.iter().map(|c| c.2).collect();
+    let th: Vec<_> = cases.iter().map(|c| c.3).collect();
+    assert_eq!(template_lines(&template, Renderer::new().locale("th_TH"), serde_json::json!({})), th_th);
+    assert_eq!(template_lines(&template, Renderer::new().locale("th"), serde_json::json!({})), th);
+}
+
+/// JasperReports labels a time axis with Buddhist years in a th_TH report too: `2569-01` to
+/// `2569-06`. The labels are drawn as shapes, so the page is compared with the en_US one of the
+/// same months 543 years later.
+#[test]
+fn a_time_axis_has_the_locales_years() {
+    let template = r#"<jasperReport name="axis" pageWidth="595" pageHeight="842" columnWidth="555" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20">
+  <field name="d" class="java.util.Date"/><field name="v" class="java.lang.Double"/>
+  <summary><band height="180"><timeSeriesChart>
+    <chart isShowLegend="false" evaluationTime="Report"><reportElement x="0" y="0" width="555" height="180"/></chart>
+    <timeSeriesDataset timePeriod="Month"><timeSeries><seriesExpression><![CDATA["s"]]></seriesExpression><timePeriodExpression><![CDATA[$F{d}]]></timePeriodExpression><valueExpression><![CDATA[$F{v}]]></valueExpression></timeSeries></timeSeriesDataset>
+    <timeSeriesPlot><plot/><timeAxisFormat><axisFormat tickLabelMask="yyyy-MM"/></timeAxisFormat></timeSeriesPlot>
+  </timeSeriesChart></band></summary>
+</jasperReport>"#;
+    let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 29).unwrap().and_hms_opt(12, 0, 0).unwrap();
+    let page = |tag: &str, year: i32| {
+        let rows: Vec<_> = (1..=6).map(|m| serde_json::json!({"d": format!("{year}-{m:02}-01"), "v": m * 3})).collect();
+        let mut renderer = Renderer::new().locale(tag).now(now);
+        renderer.render_json_as(template, &serde_json::json!(rows), &serde_json::json!({}), Format::Pdf).unwrap()
+    };
+    assert!(page("th_TH", 2026) == page("en_US", 2569));
+    assert!(page("th", 2026) == page("en_US", 2026));
+    assert!(page("th", 2026) != page("th_TH", 2026));
+}
+
 #[test]
 fn era_names_reach_report_fields_and_expressions() {
     const ERAS: &str = r#"<jasperReport name="eras" pageWidth="595" pageHeight="842" columnWidth="555" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20" whenNoDataType="AllSectionsNoDetail">
@@ -708,6 +791,24 @@ fn a_date_format_writes_in_the_locale_it_is_given() {
     let expressions: Vec<_> = cases.iter().map(|(locale, _)| date_with(locale)).collect();
     let expected: Vec<_> = cases.iter().map(|&(_, text)| text).collect();
     for tag in ["en_US", "es_DO", "de_DE"] {
+        assert_eq!(printed(tag, &expressions), expected, "{tag}");
+    }
+}
+
+/// The years follow the locale a date format is given too, whatever the report's: Buddhist for
+/// th_TH alone, and Gregorian for en_US in a Thai report. (JasperReports 6.20.6 on Java 21.)
+#[test]
+fn a_date_format_counts_years_as_the_locale_it_is_given() {
+    let cases = [
+        ("java.util.Locale.US", "Tuesday 29 December 2026"),
+        (r#"new java.util.Locale("th", "TH")"#, "วันอังคาร 29 ธันวาคม 2569"),
+        (r#"java.util.Locale.forLanguageTag("th-TH")"#, "วันอังคาร 29 ธันวาคม 2569"),
+        (r#"new java.util.Locale("th")"#, "วันอังคาร 29 ธันวาคม 2026"),
+        (r#"new java.util.Locale("th", "US")"#, "วันอังคาร 29 ธันวาคม 2026"),
+    ];
+    let expressions: Vec<_> = cases.iter().map(|(locale, _)| date_with(locale)).collect();
+    let expected: Vec<_> = cases.iter().map(|&(_, text)| text).collect();
+    for tag in ["en_US", "th", "th_TH"] {
         assert_eq!(printed(tag, &expressions), expected, "{tag}");
     }
 }

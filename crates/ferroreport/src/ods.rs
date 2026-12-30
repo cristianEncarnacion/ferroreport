@@ -1004,6 +1004,11 @@ pub(crate) mod tests {
 
     /// One field of `class` with `pattern`, exported with and without type detection.
     fn date_content(class: &str, pattern: Option<&str>, value: &str, numbers: bool) -> String {
+        date_content_in("en_US", class, pattern, value, numbers)
+    }
+
+    /// As [`date_content`], in a report with `locale`.
+    fn date_content_in(locale: &str, class: &str, pattern: Option<&str>, value: &str, numbers: bool) -> String {
         let pattern = pattern.map(|p| format!(" pattern=\"{p}\"")).unwrap_or_default();
         let template = format!(
             r#"<jasperReport name="dates" pageWidth="300" pageHeight="100" columnWidth="260" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20">
@@ -1013,7 +1018,7 @@ pub(crate) mod tests {
             <textFieldExpression>$F{{when}}</textFieldExpression>
             </textField></band></detail></jasperReport>"#
         );
-        let mut r = crate::Renderer::new().xlsx_options(XlsxOptions { detect_cell_type: numbers });
+        let mut r = crate::Renderer::new().locale(locale).xlsx_options(XlsxOptions { detect_cell_type: numbers });
         let report = r.parse(&template).unwrap();
         let bytes = r
             .render_report_json(&report, &serde_json::json!([{ "when": value }]), &serde_json::json!({}), crate::Format::Ods)
@@ -1022,6 +1027,28 @@ pub(crate) mod tests {
             crate::zip::tests::read(&bytes).into_iter().map(|(n, d)| (n, String::from_utf8_lossy(&d).into_owned())).collect();
         check_package(&bytes, &parts, MIMETYPE);
         part(&parts, "content.xml").to_string()
+    }
+
+    /// A year in the Buddhist era is not read back as a Gregorian one, 543 years later: the cell
+    /// keeps its text. A time of day, and the dates of `th`, are values as in other locales.
+    #[test]
+    fn buddhist_years_stay_text() {
+        let class = "java.util.Date";
+        for (pattern, displayed) in [("dd/MM/yyyy", "05/03/2569"), ("yyyy-MM-dd HH:mm:ss", "2569-03-05 14:07:09")] {
+            let content = date_content_in("th_TH", class, Some(pattern), "2026-03-05T14:07:09", true);
+            assert!(content.contains(&format!("<text:p>{displayed}</text:p>")), "{content}");
+            assert!(content.contains("office:value-type=\"string\""), "{content}");
+            assert!(!content.contains("office:date-value="), "{content}");
+        }
+        // A text written by an expression, which may have Buddhist years too.
+        let written = date_content_in("th_TH", "java.lang.String", Some("dd/MM/yyyy"), "05/03/2569", true);
+        assert!(!written.contains("office:date-value="), "{written}");
+        for (class, value) in [(class, "2026-03-05T14:07:09"), ("java.lang.String", "14:07:09")] {
+            let time = date_content_in("th_TH", class, Some("HH:mm:ss"), value, true);
+            assert!(time.contains("office:value-type=\"time\" office:time-value=\"PT14H07M09S\""), "{class}: {time}");
+        }
+        let gregorian = date_content_in("th", class, Some("dd/MM/yyyy"), "2026-03-05T14:07:09", true);
+        assert!(gregorian.contains("office:date-value=\"2026-03-05T00:00:00\""), "{gregorian}");
     }
 
     #[test]
