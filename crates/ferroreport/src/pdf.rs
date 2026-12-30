@@ -16,7 +16,7 @@ use crate::model::{Color, LineStyle, Pen};
 use crate::print::{LinkInfo, LinkTarget, PathOp, PrintDocument, PrintItem};
 use pdf_writer::types::{CidFontType, FontFlags, FunctionShadingType, LineCapStyle, SystemInfo};
 use pdf_writer::{Chunk, Content, Filter, Finish, Name, Rect, Ref, Str, TextStr};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use subsetter::GlyphRemapper;
 
 /// Document metadata written to the PDF info dictionary.
@@ -581,7 +581,17 @@ struct FaceUse {
     by_text: HashMap<String, Vec<u16>>,
     /// How many clusters more the font can have.
     room: usize,
+    /// The last runs written with clusters, for [`FaceUse::set_apart`].
+    recent: VecDeque<RecentRun>,
     resource: String,
+}
+
+/// A run of clusters written a moment ago.
+struct RecentRun {
+    text: String,
+    baseline: f32,
+    /// The code of its first cluster with a glyph of its own.
+    code: u16,
 }
 
 /// What a code of a PDF's font draws.
@@ -612,6 +622,7 @@ impl FaceUse {
             clusters: Vec::new(),
             by_text: HashMap::new(),
             room: crate::composite::room(&face.data),
+            recent: VecDeque::new(),
             resource: format!("F{number}"),
         }
     }
@@ -693,10 +704,47 @@ impl FaceUse {
         }
         self.room -= 1;
         self.clusters.push(Cluster { parts, width });
-        let code = self.next(Drawn::Cluster(self.clusters.len() - 1));
+        Some(self.next_for(Drawn::Cluster(self.clusters.len() - 1), text))
+    }
+
+    /// A new code, which draws `cluster` and stands for its `text`.
+    fn next_for(&mut self, cluster: Drawn, text: &str) -> u16 {
+        let code = self.next(cluster);
         self.name(code, text.to_string());
         self.by_text.entry(text.to_string()).or_default().push(code);
-        Some(code)
+        code
+    }
+
+    /// Gives the first cluster of a run another code for its glyph when a run above or below has
+    /// the same ones. PDFium leaves out a text with the codes of one of the last five, as a copy
+    /// that makes it bold, if their boxes meet, as those of lines with high marks do, and they are
+    /// no further apart than an eighth of their width. What is less than half the font size apart is
+    /// such a copy (a shadow), and stays one.
+    fn set_apart(&mut self, run: &mut [ShapedCluster], line: &crate::print::PrintLine, size: f32) {
+        let text: String = run.iter().map(|c| c.text).collect();
+        let Some((name, own)) = run.iter_mut().find_map(|c| Some((c.text, c.own.as_mut()?))) else { return };
+        // A box is a little wider than what the pen goes.
+        let near = size / 2.0..line.width / 7.0;
+        let taken: Vec<u16> = self
+            .recent
+            .iter()
+            .filter(|r| r.text == text && near.contains(&(r.baseline - line.baseline).abs()))
+            .map(|r| r.code)
+            .collect();
+        if let (true, Drawn::Cluster(i)) = (taken.contains(own), self.drawn[*own as usize]) {
+            let same = |code: &u16| matches!(self.drawn[*code as usize], Drawn::Cluster(j) if j == i);
+            let other = self.by_text[name].iter().copied().find(|code| same(code) && !taken.contains(code));
+            if let Some(code) = other {
+                *own = code;
+            } else if self.room > 0 {
+                self.room -= 1;
+                *own = self.next_for(Drawn::Cluster(i), name);
+            }
+        }
+        self.recent.push_back(RecentRun { text, baseline: line.baseline, code: *own });
+        if self.recent.len() > 5 {
+            self.recent.pop_front();
+        }
     }
 
     /// The code that draws `glyph` in the subset font. It stands for `text` from then on, if
@@ -900,8 +948,9 @@ fn show_shaped(
     let mut ops: Vec<Op> = Vec::new();
     // Runs of clusters of one direction.
     for run in clusters.chunk_by(|a, b| a.1[0].rtl == b.1[0].rtl) {
-        let run: Vec<ShapedCluster> =
+        let mut run: Vec<ShapedCluster> =
             run.iter().map(|&(text, glyphs)| ShapedCluster { text, glyphs, own: used.cluster(face, text, glyphs) }).collect();
+        used.set_apart(&mut run, line, size);
         for &ShapedCluster { text, glyphs, .. } in run.iter().filter(|c| c.own.is_none()) {
             if glyphs.iter().any(|g| used.text(g.id).is_none()) {
                 for (g, stands_for) in glyphs.iter().zip(glyph_texts(face, text, glyphs)) {
@@ -3041,6 +3090,30 @@ mod tests {
             font.glyph_outline(part, 2048.0, x, down, &mut expected);
         }
         assert_eq!(format!("{drawn:?}"), format!("{expected:?}"));
+    }
+
+    /// PDFium leaves out a line with the codes of the one above, as a copy that makes it bold, when
+    /// a mark is high enough to reach that one. So one glyph gets a second code, that reads the same.
+    #[test]
+    fn a_line_is_no_copy_of_the_one_above() {
+        let shown =
+            |pdf: &[u8]| -> Vec<String> { streams(pdf).lines().filter(|l| l.ends_with("TJ")).map(str::to_string).collect() };
+        let glyphs = |pdf: &[u8]| {
+            let font = stream_bytes(pdf).into_iter().find(|s| s.starts_with(&[0, 1, 0, 0])).unwrap();
+            ttf_parser::Face::parse(&font, 0).unwrap().number_of_glyphs()
+        };
+        let line = "ມາ ນ້ຳ ລາຄາ ນ້ຳ ມາ ລາຄາ";
+        let (once, twice) = (pdf(&[line], "DejaVu Sans", &[]), pdf(&[&format!("{line}\n{line}")], "DejaVu Sans", &[]));
+        let lines = shown(&twice);
+        assert_eq!(lines.len(), 2);
+        assert_ne!(lines[0], lines[1]);
+        assert_eq!(extract(&twice, false), [[line, line].concat()]);
+        assert_eq!(glyphs(&twice), glyphs(&once));
+
+        // A short line is too far from the next one to be its copy.
+        let lines = shown(&pdf(&["ນ້ຳ\nນ້ຳ"], "DejaVu Sans", &[]));
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], lines[1]);
     }
 
     /// Without a glyph for all of it, the marks of a word are drawn where shaping put them: raised,
