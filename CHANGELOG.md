@@ -24,6 +24,16 @@ Every release of ferroreport, newest first. From 1.0.0 on, versions follow
   the page stays the same.
 - **Different embedded fonts have different names**: two PDFs with the same letters in another
   order had fonts of the same name, which a tool that joins PDFs can take one for the other.
+- **Locales: Thai**, `th` and `th_TH` (the new `locale::TH` and `locale::TH_TH`), with Java 21's data
+  instead of en_US's: `วันอังคาร 29 ธันวาคม`, `ธ.ค.`, `ก่อนเที่ยง`/`หลังเที่ยง`, `29/12/69 14:07` for a date
+  without a pattern, the date and time styles and `TIME()`. In a th_TH report years are in the
+  Buddhist era (2569 for 2026) where JasperReports 6.20.6 writes them so: in text fields, time axes
+  of charts, `SimpleDateFormat`, `msg()` and `YEAR()`. They stay Gregorian in `DATEFORMAT()`, in
+  `th` and in Thai with another country. What JasperReports formats in the JVM's locale, as
+  `new SimpleDateFormat(pattern)` and a time axis without a `tickLabelMask`, goes by the report's,
+  as it did. A template that adds 543 to `YEAR()` itself gives 3112 now, as in JasperReports. In an
+  ODS with `--xlsx-numbers`, th_TH dates with a year stay text, as JasperReports writes them,
+  instead of becoming date cells. Zones other than UTC keep their English names.
 
 ## 1.12.1
 

@@ -54,7 +54,7 @@ pub fn format_date(pattern: &str, dt: &NaiveDateTime, locale: &Locale) -> Option
         let pad = |v: i64, w: usize| format!("{:0w$}", v, w = w);
         match c {
             'y' | 'Y' => {
-                let y = dt.year() as i64;
+                let y = locale.year(dt.year()) as i64;
                 out.push_str(&if n == 2 { pad(y.rem_euclid(100), 2) } else { pad(y, n) });
             }
             'M' | 'L' => {
@@ -100,7 +100,7 @@ pub fn format_date(pattern: &str, dt: &NaiveDateTime, locale: &Locale) -> Option
             'G' => {
                 // Java's default GregorianCalendar starts AD at Julian 0001-01-01,
                 // which is proleptic Gregorian 0000-12-30 (Chrono day -1).
-                out.push_str(locale.eras()[(dt.num_days_from_ce() >= -1) as usize]);
+                out.push_str(locale.eras(n >= 4)[(dt.num_days_from_ce() >= -1) as usize]);
             }
             _ => return None,
         }
@@ -220,6 +220,8 @@ mod tests {
             ("ja", ["紀元前", "西暦"]),
             ("ja_JP", ["紀元前", "西暦"]),
             ("ja_DE", ["紀元前", "西暦"]),
+            ("th", ["ก่อน ค.ศ.", "ค.ศ."]),
+            ("th_LA", ["ก่อน ค.ศ.", "ค.ศ."]),
         ] {
             for alias in [tag.to_string(), tag.to_lowercase().replace('_', "-")] {
                 let locale = Locale::from_tag(&alias);
@@ -231,6 +233,29 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Java 21's SimpleDateFormat for th_TH: the Buddhist era and years, zero-padded and cut to
+    /// two digits as Gregorian ones are.
+    #[test]
+    fn thai_years_and_eras_are_buddhist() {
+        let at = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap().and_hms_opt(14, 7, 9).unwrap();
+        for tag in ["th_TH", "th-th"] {
+            let fmt = |pattern: &str, dt: &NaiveDateTime| format_date(pattern, dt, Locale::from_tag(tag)).unwrap();
+            assert_eq!(fmt("y yy yyy yyyy yyyyy", &at(2026, 12, 29)), "2569 69 2569 2569 02569");
+            assert_eq!(fmt("G|GG|GGG|GGGG|GGGGG", &at(2026, 12, 29)), "พ.ศ.|พ.ศ.|พ.ศ.|พุทธศักราช|พุทธศักราช");
+            // The month and the day stay, leap days and the first and last of a year too.
+            assert_eq!(fmt("d MMM yyyy", &at(2024, 2, 29)), "29 ก.พ. 2567");
+            assert_eq!(fmt("d MMM yyyy", &at(2026, 1, 1)), "1 ม.ค. 2569");
+            assert_eq!(fmt("d MMM yyyy", &at(2025, 12, 31)), "31 ธ.ค. 2568");
+            assert_eq!(fmt("d MMM yyyy G yy", &at(1957, 5, 1)), "1 พ.ค. 2500 พ.ศ. 00");
+            assert_eq!(fmt("d/M/yyyy", &at(9999, 12, 31)), "31/12/10542");
+        }
+        // The era starts with year 1 of the Gregorian one, as Java's calendar has it.
+        for (millis, era) in [(-62135769600001, "BC BC"), (-62135769600000, "พ.ศ. พุทธศักราช")] {
+            let dt = chrono::DateTime::from_timestamp_millis(millis).unwrap().naive_utc();
+            assert_eq!(format_date("G GGGG", &dt, Locale::from_tag("th_TH")).unwrap(), era);
         }
     }
 

@@ -3502,3 +3502,51 @@ pt_US	hide,medium	14:07:09
 pt_US	hide,short	14:07
 pt_US	hide,hide	(empty)
 pt_US	<null>	05/03/2026 14:07
+th	full,full	วันพฤหัสบดีที่ 5 มีนาคม ค.ศ. 2026 14 นาฬิกา 07 นาที 09 วินาที เวลาสากลเชิงพิกัด
+th	full,medium	วันพฤหัสบดีที่ 5 มีนาคม ค.ศ. 2026 14:07:09
+th	full,hide	วันพฤหัสบดีที่ 5 มีนาคม ค.ศ. 2026
+th	long,long	5 มีนาคม ค.ศ. 2026 14 นาฬิกา 07 นาที 09 วินาที UTC
+th	long,hide	5 มีนาคม ค.ศ. 2026
+th	medium,medium	5 มี.ค. 2026 14:07:09
+th	medium,short	5 มี.ค. 2026 14:07
+th	medium,hide	5 มี.ค. 2026
+th	short,short	5/3/26 14:07
+th	short,hide	5/3/26
+th	hide,full	14 นาฬิกา 07 นาที 09 วินาที เวลาสากลเชิงพิกัด
+th	hide,long	14 นาฬิกา 07 นาที 09 วินาที UTC
+th	hide,medium	14:07:09
+th	hide,short	14:07
+th	hide,hide	(empty)
+th	<null>	5/3/26 14:07
+th_TH	full,full	วันพฤหัสบดีที่ 5 มีนาคม พุทธศักราช 2569 14 นาฬิกา 07 นาที 09 วินาที เวลาสากลเชิงพิกัด
+th_TH	full,medium	วันพฤหัสบดีที่ 5 มีนาคม พุทธศักราช 2569 14:07:09
+th_TH	full,hide	วันพฤหัสบดีที่ 5 มีนาคม พุทธศักราช 2569
+th_TH	long,long	5 มีนาคม 2569 14 นาฬิกา 07 นาที 09 วินาที UTC
+th_TH	long,hide	5 มีนาคม 2569
+th_TH	medium,medium	5 มี.ค. 2569 14:07:09
+th_TH	medium,short	5 มี.ค. 2569 14:07
+th_TH	medium,hide	5 มี.ค. 2569
+th_TH	short,short	5/3/69 14:07
+th_TH	short,hide	5/3/69
+th_TH	hide,full	14 นาฬิกา 07 นาที 09 วินาที เวลาสากลเชิงพิกัด
+th_TH	hide,long	14 นาฬิกา 07 นาที 09 วินาที UTC
+th_TH	hide,medium	14:07:09
+th_TH	hide,short	14:07
+th_TH	hide,hide	(empty)
+th_TH	<null>	5/3/69 14:07
+th_US	full,full	วันพฤหัสบดีที่ 5 มีนาคม ค.ศ. 2026 14 นาฬิกา 07 นาที 09 วินาที เวลาสากลเชิงพิกัด
+th_US	full,medium	วันพฤหัสบดีที่ 5 มีนาคม ค.ศ. 2026 14:07:09
+th_US	full,hide	วันพฤหัสบดีที่ 5 มีนาคม ค.ศ. 2026
+th_US	long,long	5 มีนาคม ค.ศ. 2026 14 นาฬิกา 07 นาที 09 วินาที UTC
+th_US	long,hide	5 มีนาคม ค.ศ. 2026
+th_US	medium,medium	5 มี.ค. 2026 14:07:09
+th_US	medium,short	5 มี.ค. 2026 14:07
+th_US	medium,hide	5 มี.ค. 2026
+th_US	short,short	5/3/26 14:07
+th_US	short,hide	5/3/26
+th_US	hide,full	14 นาฬิกา 07 นาที 09 วินาที เวลาสากลเชิงพิกัด
+th_US	hide,long	14 นาฬิกา 07 นาที 09 วินาที UTC
+th_US	hide,medium	14:07:09
+th_US	hide,short	14:07
+th_US	hide,hide	(empty)
+th_US	<null>	5/3/26 14:07

@@ -458,7 +458,7 @@ pub(crate) fn call_with_scope(name: &str, args: Vec<Value>, env: &EvalEnv, scope
             count(1, 1)?;
             let Some(d) = date(&a(0)) else { return Ok(Value::Null) };
             Ok(Value::Int(match name {
-                "YEAR" => d.year(),
+                "YEAR" => env.locale.year(d.year()),
                 "MONTH" => d.month() as i32,
                 "DAY" => d.day() as i32,
                 "HOUR" => d.hour() as i32,
@@ -690,6 +690,7 @@ fn long_time_pattern(locale: &Locale) -> &'static str {
         t if t == "fr" || t.starts_with("fr_") => "HH:mm:ss z",
         "pt_MO" => "h:mm:ss\u{202F}a z",
         "ja" | "ja_JP" => "H:mm:ss z",
+        "th" | "th_TH" => "H นาฬิกา mm นาที ss วินาที z",
         t if ["pt", "it", "de"].iter().any(|p| t.starts_with(p)) => "HH:mm:ss z",
         _ => "h:mm:ss\u{202F}a z",
     }
@@ -740,7 +741,9 @@ fn days_in_month(year: i32, month: u32) -> i32 {
 }
 
 fn date_format(name: &str, d: &NaiveDateTime, pattern: &str, locale: &Locale) -> Result<Value> {
-    format_date(pattern, d, locale).map(Value::str).ok_or_else(|| fail(name, format!("unsupported date pattern `{pattern}`")))
+    format_date(pattern, d, locale.gregorian())
+        .map(Value::str)
+        .ok_or_else(|| fail(name, format!("unsupported date pattern `{pattern}`")))
 }
 
 /// A date argument: a Date, or a Long of milliseconds since 1970. Anything else (a text, an

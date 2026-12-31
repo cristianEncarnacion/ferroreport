@@ -343,6 +343,7 @@ fn time_week_start_and_week_numbers_by_locale() {
         ("en_MV", "10:30:15 UTC", "2026-11-20"),
         // Japanese (#190).
         ("ja_JP", "10:30:15 UTC", "2026-11-22"),
+        ("th_TH", "10 นาฬิกา 30 นาที 15 วินาที UTC", "2026-11-22"),
     ] {
         assert_eq!(run("TIME(10, 30, 15)", tag), time, "{tag}");
         assert_eq!(run(week_start, tag), start, "{tag}");

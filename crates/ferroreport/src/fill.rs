@@ -965,6 +965,14 @@ struct TextValue {
     pattern: Option<String>,
 }
 
+/// Whether an exporter may read a date back from a text with the `pattern` that wrote it. It
+/// reads the years as Gregorian ones, so in a locale of the Buddhist calendar only a pattern
+/// that writes the same in both will do: a time of day, or a date without its year.
+fn reads_back(pattern: &str, locale: &crate::format::Locale) -> bool {
+    let day = Value::Date(chrono::NaiveDateTime::default());
+    !locale.is_buddhist() || format_value(&day, Some(pattern), locale) == format_value(&day, Some(pattern), locale.gregorian())
+}
+
 fn text_value_full(content: &TextContent, scope: &dyn Scope, env: &EvalEnv) -> Result<TextValue> {
     match content {
         TextContent::Static(s) => Ok(TextValue { text: s.clone(), ..Default::default() }),
@@ -983,7 +991,9 @@ fn text_value_full(content: &TextContent, scope: &dyn Scope, env: &EvalEnv) -> R
                 None => pattern.clone(),
             };
             let number = value.as_f64();
-            Ok(TextValue { text: format_value(&value, pattern.as_deref(), env.locale), number, pattern })
+            let text = format_value(&value, pattern.as_deref(), env.locale);
+            let pattern = pattern.filter(|p| number.is_some() || reads_back(p, env.locale));
+            Ok(TextValue { text, number, pattern })
         }
     }
 }

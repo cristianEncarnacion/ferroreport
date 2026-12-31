@@ -433,15 +433,77 @@ pub const JA: Locale = Locale {
 /// Japanese (Japan): `ja`'s data with the yen sign `￥` (U+FFE5), as Java 21 writes it.
 pub const JA_JP: Locale = Locale { tag: "ja_JP", currency_symbol: "\u{FFE5}", ..JA };
 
+/// Thai without a country, as Java 21 has it: en_US's separators, `d/M/yy HH:mm` for the short
+/// date and time, `H นาฬิกา mm นาที ss วินาที z` for `TIME()`, and the generic currency sign `¤`.
+/// Years are Gregorian, as Java writes them for every Thai tag but th_TH. The Thai tags Java does
+/// not have (th_US...) take it too, as Java formats them with `th`'s data.
+pub const TH: Locale = Locale {
+    tag: "th",
+    decimal_separator: '.',
+    grouping_separator: ',',
+    currency_symbol: "\u{A4}",
+    months: [
+        "มกราคม",
+        "กุมภาพันธ์",
+        "มีนาคม",
+        "เมษายน",
+        "พฤษภาคม",
+        "มิถุนายน",
+        "กรกฎาคม",
+        "สิงหาคม",
+        "กันยายน",
+        "ตุลาคม",
+        "พฤศจิกายน",
+        "ธันวาคม",
+    ],
+    short_months: ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."],
+    weekdays: ["วันอาทิตย์", "วันจันทร์", "วันอังคาร", "วันพุธ", "วันพฤหัสบดี", "วันศุกร์", "วันเสาร์"],
+    short_weekdays: ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."],
+    am_pm: ["ก่อนเที่ยง", "หลังเที่ยง"],
+};
+
+/// Thai (Thailand): `th`'s data with the baht sign, and the years of a date in the Buddhist era
+/// (2569 for 2026) where Java's `Calendar` counts them (see [`Locale::year`]).
+pub const TH_TH: Locale = Locale { tag: "th_TH", currency_symbol: "฿", ..TH };
+
 impl Locale {
-    /// BC/AD names from Java 21.0.2's `DateFormatSymbols.getEras` (CLDR).
-    pub(crate) fn eras(&self) -> [&'static str; 2] {
+    /// Whether the calendar Java gives this locale (`Calendar.getInstance(locale)`) is the
+    /// Buddhist one: for th_TH, and not for `th` or Thai in another country.
+    pub(crate) fn is_buddhist(&self) -> bool {
+        self.tag == "th_TH"
+    }
+
+    /// The number of a Gregorian year in this locale's calendar, which `SimpleDateFormat` writes
+    /// and `YEAR()` reads: the Buddhist one is 543 years ahead, with the same months and days.
+    pub(crate) fn year(&self, gregorian: i32) -> i32 {
+        if self.is_buddhist() {
+            gregorian + 543
+        } else {
+            gregorian
+        }
+    }
+
+    /// This locale with Gregorian years and eras, as `java.time` formats with it whatever its
+    /// calendar: `DATEFORMAT()` and `TIME()`.
+    pub(crate) fn gregorian(&self) -> &Locale {
+        if self.is_buddhist() {
+            &TH
+        } else {
+            self
+        }
+    }
+
+    /// BC/AD names from Java 21.0.2's `DateFormatSymbols.getEras` (CLDR), and for th_TH those of
+    /// its Buddhist calendar, the one with a `long` name (`GGGG`) of its own.
+    pub(crate) fn eras(&self, long: bool) -> [&'static str; 2] {
         match self.tag.split('_').next().unwrap_or("") {
             "es" if matches!(self.tag, "es" | "es_ES" | "es_EA" | "es_IC" | "es_GQ" | "es_PH") => ["a. C.", "d. C."],
             "es" | "pt" | "it" => ["a.C.", "d.C."],
             "fr" => ["av. J.-C.", "ap. J.-C."],
             "de" => ["v. Chr.", "n. Chr."],
             "ja" => ["紀元前", "西暦"],
+            "th" if self.is_buddhist() => ["BC", if long { "พุทธศักราช" } else { "พ.ศ." }],
+            "th" => ["ก่อน ค.ศ.", "ค.ศ."],
             _ => ["BC", "AD"],
         }
     }
@@ -457,6 +519,7 @@ impl Locale {
             "it" => "Tempo coordinato universale",
             "de" => "Koordinierte Weltzeit",
             "ja" => "協定世界時",
+            "th" => "เวลาสากลเชิงพิกัด",
             _ => "Coordinated Universal Time",
         }
     }
@@ -641,6 +704,8 @@ impl Locale {
             "ja" => &JA,
             "ja_JP" => &JA_JP,
             _ if language == "ja" => &JA,
+            "th_TH" => &TH_TH,
+            _ if language == "th" => &TH,
             // The English regions whose numbers or dates Java writes otherwise than en_US's.
             _ if language == "en" => super::english::locale(country).unwrap_or(&EN_US),
             _ => &EN_US,
@@ -1171,6 +1236,9 @@ mod tests {
             ("pt_CV", "pt_PT", "\u{200B}", "-\u{200B} 1\u{A0}234\u{A0}567,50"),
             ("ja_JP", "ja_JP", "\u{FFE5}", "-\u{FFE5} 1,234,567.50"),
             ("ja_US", "ja", "$", "-$ 1,234,567.50"),
+            ("th_TH", "th_TH", "฿", "-฿ 1,234,567.50"),
+            ("th_LA", "th", "LAK", "-LAK 1,234,567.50"),
+            ("th", "th", "\u{A4}", "-\u{A4} 1,234,567.50"),
             ("ko_KR", "en_US", "\u{20A9}", "-\u{20A9} 1,234,567.50"),
             ("en_GB", "en_GB", "\u{A3}", "-\u{A3} 1,234,567.50"),
             ("en_IM", "en_GB", "\u{A3}", "-\u{A3} 1,234,567.50"),
@@ -1193,7 +1261,9 @@ mod tests {
             assert!(std::ptr::eq(locale, Locale::from_tag(tag)), "{tag}");
         }
         // A locale with data of its own keeps its sign, which is Java's too.
-        for locale in [&EN_US, &EN_GB, &JA, &JA_JP, &ES_DO, &ES, &ES_SV, &FR_SN, &PT_BR, &PT_PT, &PT_MO, &IT_CH, &DE_AT, &DE_CH] {
+        for locale in [
+            &EN_US, &EN_GB, &JA, &JA_JP, &TH, &TH_TH, &ES_DO, &ES, &ES_SV, &FR_SN, &PT_BR, &PT_PT, &PT_MO, &IT_CH, &DE_AT, &DE_CH,
+        ] {
             let (language, country) = split_tag(locale.tag).unwrap();
             assert_eq!(super::super::currency::symbol(&language, &country), locale.currency_symbol, "{}", locale.tag);
             assert_eq!(Locale::from_tag(locale.tag).currency_symbol, locale.currency_symbol, "{}", locale.tag);
@@ -1357,11 +1427,11 @@ mod tests {
         assert_eq!(format_value(&amount, Some("¤ #,##0.00"), locale), "€ 1.234,50");
     }
 
-    /// What Java 21.0.13 prints for British English and Japanese on the 5th of each month of 2026
-    /// (9:07 in odd months, 14:07 in even ones), with a pattern and in the short date and time
-    /// (#190).
+    /// What Java 21.0.13 prints for British English and Japanese, and 21.0.10 for Thai, on the
+    /// 5th of each month of 2026 (9:07 in odd months, 14:07 in even ones), with a pattern and in
+    /// the short date and time (#190).
     #[test]
-    fn british_and_japanese_are_javas() {
+    fn british_japanese_and_thai_are_javas() {
         use crate::format::format_value;
         use crate::value::Value;
         let cases = [
@@ -1399,6 +1469,23 @@ mod tests {
                     "土 5 12月 2026, 土曜日 5 12月, 2:07 午後 | 2026/12/05 14:07",
                 ],
             ),
+            (
+                "th_TH",
+                [
+                    "จ. 5 ม.ค. 2569, วันจันทร์ 5 มกราคม, 9:07 ก่อนเที่ยง | 5/1/69 09:07",
+                    "พฤ. 5 ก.พ. 2569, วันพฤหัสบดี 5 กุมภาพันธ์, 2:07 หลังเที่ยง | 5/2/69 14:07",
+                    "พฤ. 5 มี.ค. 2569, วันพฤหัสบดี 5 มีนาคม, 9:07 ก่อนเที่ยง | 5/3/69 09:07",
+                    "อา. 5 เม.ย. 2569, วันอาทิตย์ 5 เมษายน, 2:07 หลังเที่ยง | 5/4/69 14:07",
+                    "อ. 5 พ.ค. 2569, วันอังคาร 5 พฤษภาคม, 9:07 ก่อนเที่ยง | 5/5/69 09:07",
+                    "ศ. 5 มิ.ย. 2569, วันศุกร์ 5 มิถุนายน, 2:07 หลังเที่ยง | 5/6/69 14:07",
+                    "อา. 5 ก.ค. 2569, วันอาทิตย์ 5 กรกฎาคม, 9:07 ก่อนเที่ยง | 5/7/69 09:07",
+                    "พ. 5 ส.ค. 2569, วันพุธ 5 สิงหาคม, 2:07 หลังเที่ยง | 5/8/69 14:07",
+                    "ส. 5 ก.ย. 2569, วันเสาร์ 5 กันยายน, 9:07 ก่อนเที่ยง | 5/9/69 09:07",
+                    "จ. 5 ต.ค. 2569, วันจันทร์ 5 ตุลาคม, 2:07 หลังเที่ยง | 5/10/69 14:07",
+                    "พฤ. 5 พ.ย. 2569, วันพฤหัสบดี 5 พฤศจิกายน, 9:07 ก่อนเที่ยง | 5/11/69 09:07",
+                    "ส. 5 ธ.ค. 2569, วันเสาร์ 5 ธันวาคม, 2:07 หลังเที่ยง | 5/12/69 14:07",
+                ],
+            ),
         ];
         for (tag, expected) in cases {
             let locale = Locale::from_tag(tag);
@@ -1417,6 +1504,9 @@ mod tests {
         // The Japanese tags Java has no data for are written as `ja`.
         assert_eq!(Locale::from_tag("ja_US").tag, "ja");
         assert_eq!(Locale::from_tag("ja-de").tag, "ja");
+        // And the Thai ones as `th`, whose years are Gregorian.
+        assert_eq!(Locale::from_tag("th_LA").tag, "th");
+        assert_eq!(Locale::from_tag("th-us").tag, "th");
     }
 
     #[test]
