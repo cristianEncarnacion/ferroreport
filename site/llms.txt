@@ -66,7 +66,7 @@ let pdf = ferroreport::Renderer::new()
     .render_json(&template, &rows, &serde_json::json!({ "CUSTOMER": "Distribuidora Caribe" }))?;
 ```
 
-Java (Maven Central, `io.github.cristianencarnacion:ferroreport:1.11.0`, Java 11+):
+Java (Maven Central, `io.github.cristianencarnacion:ferroreport:1.12.1`, Java 11+):
 
 ```java
 Ferroreport reports = Ferroreport.local();

@@ -118,7 +118,7 @@ mitad del tamaño de un JRXML y accesible por defecto. Frente al propio JasperRe
   las páginas, filas y bytes, y el error. Nunca lleva el token, el cuerpo, los valores de los
   parámetros ni las filas, salvo que un mensaje de error puede citar el valor que no se pudo leer.
   [Los campos](https://cristianencarnacion.github.io/ferroreport/es/docs.html#http-log).
-- **Java:** la dependencia `io.github.cristianencarnacion:ferroreport:1.11.0` de Maven Central
+- **Java:** la dependencia `io.github.cristianencarnacion:ferroreport:1.12.1` de Maven Central
   (Java 11 o más nuevo, sin dependencias ni JasperReports) y
   `Ferroreport.local().template(Path.of("factura.jrxml")).rows(lineas).param("CLIENTE", "Caribe").render()`;
   con `.rows(resultSet).renderTo(Path.of("ventas.pdf"))` un query va directo al archivo sin

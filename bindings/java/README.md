@@ -35,17 +35,14 @@ From Maven Central:
 <dependency>
   <groupId>io.github.cristianencarnacion</groupId>
   <artifactId>ferroreport</artifactId>
-  <version>1.11.0</version>
+  <version>1.12.1</version>
 </dependency>
 ```
 
 ```kotlin
 // Gradle
-dependencies { implementation("io.github.cristianencarnacion:ferroreport:1.11.0") }
+dependencies { implementation("io.github.cristianencarnacion:ferroreport:1.12.1") }
 ```
-
-The Java library of 1.12.1 reaches Maven Central in the first days of January 2027; until then the
-latest one there is 1.11.0.
 
 Java 11 or newer. The library has no dependencies; JasperReports is not needed. (JitPack builds
 it from this repository's releases too, as `com.github.cristianEncarnacion:ferroreport:v1.12.1`.)

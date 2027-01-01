@@ -495,7 +495,7 @@ ferroreport doctor invoice.jrxml   # qué soporta (y qué no) esta plantilla`,
 
 curl -X POST localhost:8080/render/invoice -H 'Authorization: Bearer change-me' -H 'Content-Type: application/json' \\
   -d '{"data": [{"item": "Cemento", "amount": 395}], "params": {"CUSTOMER": "Caribe"}}' -o invoice.pdf`,
-  java: `// Maven Central: io.github.cristianencarnacion:ferroreport:1.11.0 (Java 11+, sin dependencias)
+  java: `// Maven Central: io.github.cristianencarnacion:ferroreport:1.12.1 (Java 11+, sin dependencias)
 
 Ferroreport reports = Ferroreport.local();
 byte[] pdf = reports.template(Path.of("invoice.jrxml")).rows(lines).param("CUSTOMER", "Distribuidora Caribe").render();
